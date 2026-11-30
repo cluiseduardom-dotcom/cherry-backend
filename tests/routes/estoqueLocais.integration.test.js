@@ -42,7 +42,7 @@ const criarProduto = async (alvo, estoque = 0) => {
     });
     expect(res.status).toBe(201);
     if (estoque > 0) {
-        const ini = await api(alvo, alvo.admin, 'admin', 'post', `/produtos/${res.body.data.id}/movimentacoes`, { tipo: 'entrada', quantidade: estoque, motivo_codigo: 'estoque_inicial' });
+        const ini = await api(alvo, alvo.admin, 'admin', 'post', `/produtos/${res.body.data.id}/movimentacoes`, { tipo: 'entrada', quantidade: estoque, motivo_codigo: 'estoque_inicial', observacao: 'Saldo de abertura' });
         expect(ini.status).toBe(201);
     }
     return res.body.data.id;
@@ -141,7 +141,7 @@ describe('estoque por local', () => {
         expect(await saldos(produto)).toEqual([{ local_id: central, saldo: 12 }]);
 
         const { rows } = await db.query('SELECT tipo, quantidade, motivo, local_id, saldo_local_resultante FROM movimentacoes_estoque WHERE produto_id = $1', [produto]);
-        expect(rows).toEqual([{ tipo: 'entrada', quantidade: 12, motivo: 'Estoque inicial', local_id: central, saldo_local_resultante: 12 }]);
+        expect(rows).toEqual([{ tipo: 'entrada', quantidade: 12, motivo: 'Estoque inicial — Saldo de abertura', local_id: central, saldo_local_resultante: 12 }]);
     });
 
     test('sem local_id a movimentação vai para o Central; GET estoque-locais mostra saldos e consistência', async () => {

@@ -37,7 +37,7 @@ const criarProduto = async (estoque = 0) => {
     });
     expect(res.status).toBe(201);
     if (estoque > 0) {
-        const ini = await chamar(E.admin, 'post', `/produtos/${res.body.data.id}/movimentacoes`, { tipo: 'entrada', quantidade: estoque, motivo_codigo: 'estoque_inicial' });
+        const ini = await chamar(E.admin, 'post', `/produtos/${res.body.data.id}/movimentacoes`, { tipo: 'entrada', quantidade: estoque, motivo_codigo: 'estoque_inicial', observacao: 'Saldo de abertura' });
         expect(ini.status).toBe(201);
     }
     return res.body.data.id;
@@ -98,7 +98,7 @@ describe('sem concessão (padrão do catálogo)', () => {
         expect(await total(produto)).toBe(5);
 
         expect(await movimentos(produto)).toEqual([
-            { tipo: 'entrada', quantidade: 10, motivo: 'Estoque inicial', origem: 'estoque_inicial' },
+            { tipo: 'entrada', quantidade: 10, motivo: 'Estoque inicial — Saldo de abertura', origem: 'estoque_inicial' },
             { tipo: 'saida', quantidade: 2, motivo: 'Perda', origem: 'perda' },
             { tipo: 'ajuste', quantidade: 5, motivo: 'Contagem de estoque', origem: 'contagem' },
             { tipo: 'ajuste', quantidade: 5, motivo: 'Contagem de estoque', origem: 'contagem' }
@@ -107,7 +107,7 @@ describe('sem concessão (padrão do catálogo)', () => {
 
     test('estoquista não lança estoque inicial', async () => {
         const produto = await criarProduto(0);
-        expect((await mov(E.estoquista, produto, { tipo: 'entrada', quantidade: 5, motivo_codigo: 'estoque_inicial' })).status).toBe(403);
+        expect((await mov(E.estoquista, produto, { tipo: 'entrada', quantidade: 5, motivo_codigo: 'estoque_inicial', observacao: 'Saldo de abertura' })).status).toBe(403);
         expect(await total(produto)).toBe(0);
     });
 
@@ -143,9 +143,9 @@ describe('cadastro não lança estoque (regra do PO, 06/11/2026)', () => {
 
     test('a entrada é um ato à parte: estoque inicial depois do cadastro vale uma vez', async () => {
         const produto = (await cadastrar()).body.data.id;
-        expect((await mov(E.admin, produto, { tipo: 'entrada', quantidade: 7, motivo_codigo: 'estoque_inicial' })).status).toBe(201);
+        expect((await mov(E.admin, produto, { tipo: 'entrada', quantidade: 7, motivo_codigo: 'estoque_inicial', observacao: 'Saldo de abertura' })).status).toBe(201);
         expect(await total(produto)).toBe(7);
-        expect((await mov(E.admin, produto, { tipo: 'entrada', quantidade: 7, motivo_codigo: 'estoque_inicial' })).status).toBe(409);
+        expect((await mov(E.admin, produto, { tipo: 'entrada', quantidade: 7, motivo_codigo: 'estoque_inicial', observacao: 'Saldo de abertura' })).status).toBe(409);
     });
 });
 
@@ -153,20 +153,20 @@ describe('estoque inicial (só admin, só produto sem movimentação)', () => {
     test('admin lança uma vez; a segunda é 409 e o histórico mostra a origem', async () => {
         const produto = await criarProduto(0);
 
-        const primeira = await mov(E.admin, produto, { tipo: 'entrada', quantidade: 12, motivo_codigo: 'estoque_inicial' });
+        const primeira = await mov(E.admin, produto, { tipo: 'entrada', quantidade: 12, motivo_codigo: 'estoque_inicial', observacao: 'Saldo de abertura' });
         expect(primeira.status).toBe(201);
         expect(await total(produto)).toBe(12);
 
-        const segunda = await mov(E.admin, produto, { tipo: 'entrada', quantidade: 12, motivo_codigo: 'estoque_inicial' });
+        const segunda = await mov(E.admin, produto, { tipo: 'entrada', quantidade: 12, motivo_codigo: 'estoque_inicial', observacao: 'Saldo de abertura' });
         expect(segunda.status).toBe(409);
         expect(await total(produto)).toBe(12);
 
-        expect(await movimentos(produto)).toEqual([{ tipo: 'entrada', quantidade: 12, motivo: 'Estoque inicial', origem: 'estoque_inicial' }]);
+        expect(await movimentos(produto)).toEqual([{ tipo: 'entrada', quantidade: 12, motivo: 'Estoque inicial — Saldo de abertura', origem: 'estoque_inicial' }]);
     });
 
     test('produto que já recebeu estoque inicial não recebe de novo', async () => {
         const produto = await criarProduto(5);
-        expect((await mov(E.admin, produto, { tipo: 'entrada', quantidade: 5, motivo_codigo: 'estoque_inicial' })).status).toBe(409);
+        expect((await mov(E.admin, produto, { tipo: 'entrada', quantidade: 5, motivo_codigo: 'estoque_inicial', observacao: 'Saldo de abertura' })).status).toBe(409);
         expect(await total(produto)).toBe(5);
     });
 
@@ -174,7 +174,7 @@ describe('estoque inicial (só admin, só produto sem movimentação)', () => {
         const produto = await criarProduto(0);
 
         const respostas = await Promise.all(
-            Array.from({ length: 6 }, () => mov(E.admin, produto, { tipo: 'entrada', quantidade: 10, motivo_codigo: 'estoque_inicial' }))
+            Array.from({ length: 6 }, () => mov(E.admin, produto, { tipo: 'entrada', quantidade: 10, motivo_codigo: 'estoque_inicial', observacao: 'Saldo de abertura' }))
         );
 
         expect(respostas.filter((r) => r.status === 201)).toHaveLength(1);
@@ -210,7 +210,7 @@ describe('com concessão pela empresa (cargos_empresa)', () => {
         const produto = await criarProduto(2);
 
         expect((await mov(E.comprador, produto, { tipo: 'ajuste', quantidade: 50, motivo_codigo: 'contagem' })).status).toBe(403);
-        expect((await mov(E.comprador, produto, { tipo: 'entrada', quantidade: 5, motivo_codigo: 'estoque_inicial' })).status).toBe(403);
+        expect((await mov(E.comprador, produto, { tipo: 'entrada', quantidade: 5, motivo_codigo: 'estoque_inicial', observacao: 'Saldo de abertura' })).status).toBe(403);
         expect(await total(produto)).toBe(2);
     });
 

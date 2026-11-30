@@ -3,7 +3,7 @@
 // A entrada avulsa existe só para duas exceções, ambas controladas por permissão.
 const MOTIVOS_ESTOQUE = Object.freeze({
     entrada: Object.freeze({
-        estoque_inicial: { rotulo: 'Estoque inicial', observacao_obrigatoria: false },
+        estoque_inicial: { rotulo: 'Estoque inicial', observacao_obrigatoria: true },
         recebimento_sem_compra: { rotulo: 'Recebimento sem compra', observacao_obrigatoria: true }
     }),
     saida: Object.freeze({
