@@ -62,12 +62,12 @@ async function buscarPorId(id, empresa_id) {
 // (compra + itens + movimentação de estoque + conta a pagar viram uma única
 // transação), no mesmo espírito de contasReceberRepository.criar. Sem
 // clienteExterno, roda como statement avulso (comportamento original).
-async function criar({ descricao, fornecedor, valor, data_vencimento, categoria, observacao, usuario_id, empresa_id, compra_id, recebimento_id }, clienteExterno) {
+async function criar({ descricao, fornecedor, valor, data_vencimento, categoria, observacao, usuario_id, empresa_id, compra_id, recebimento_id, parcela_numero, parcela_total }, clienteExterno) {
     const client = clienteExterno || db;
 
     const { rows } = await client.query(
-        `INSERT INTO contas_pagar (descricao, fornecedor, valor, data_vencimento, categoria, observacao, usuario_id, empresa_id, compra_id, recebimento_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        `INSERT INTO contas_pagar (descricao, fornecedor, valor, data_vencimento, categoria, observacao, usuario_id, empresa_id, compra_id, recebimento_id, parcela_numero, parcela_total)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          RETURNING *`,
         [
             descricao,
@@ -79,7 +79,9 @@ async function criar({ descricao, fornecedor, valor, data_vencimento, categoria,
             usuario_id,
             empresa_id,
             compra_id ?? null,
-            recebimento_id ?? null
+            recebimento_id ?? null,
+            parcela_numero ?? 1,
+            parcela_total ?? 1
         ]
     );
 
@@ -144,9 +146,10 @@ async function cancelar(id, empresa_id) {
     });
 }
 
-// Cancela a conta a pagar vinculada a uma compra, só se ainda estiver
-// pendente. Se já foi paga, o dinheiro já saiu: bloqueia o cancelamento da
-// COMPRA inteira (409), mesmo padrão de contasReceberRepository.
+// Cancela as contas a pagar vinculadas a uma compra (1 conta, ou entrada +
+// parcelas), só as que ainda estiverem pendentes. Se QUALQUER uma já foi paga,
+// o dinheiro já saiu: bloqueia o cancelamento da COMPRA inteira (409) sem
+// cancelar nenhuma, mesmo padrão de contasReceberRepository.
 // cancelarPorVendaId bloqueando o cancelamento da venda quando a conta a
 // receber já foi recebida. Se a compra foi à vista e nunca gerou conta, é um
 // no-op silencioso. clienteExterno participa da transação de
@@ -163,23 +166,23 @@ async function cancelarPorCompraId(compra_id, empresa_id, clienteExterno) {
             [compra_id, empresa_id]
         );
 
-        if (!rows.length) {
-            if (gerenciaTransacao) await client.query('COMMIT');
-            return null;
-        }
-
-        if (rows[0].status === 'pago') {
+        if (rows.some((conta) => conta.status === 'pago')) {
             throw new AppError('Compra com conta a pagar já paga não pode ser cancelada', 409);
         }
 
-        let resultado = rows[0];
+        // Devolve todas as contas da compra, já com o status final (vazio: compra à vista, nunca gerou conta).
+        const resultado = [];
 
-        if (rows[0].status === 'pendente') {
-            const { rows: atualizadaRows } = await client.query(
-                `UPDATE contas_pagar SET status = 'cancelado', atualizado_em = NOW() WHERE id = $1 AND empresa_id = $2 RETURNING *`,
-                [rows[0].id, empresa_id]
-            );
-            resultado = atualizadaRows[0];
+        for (const conta of rows) {
+            if (conta.status === 'pendente') {
+                const { rows: atualizadaRows } = await client.query(
+                    `UPDATE contas_pagar SET status = 'cancelado', atualizado_em = NOW() WHERE id = $1 AND empresa_id = $2 RETURNING *`,
+                    [conta.id, empresa_id]
+                );
+                resultado.push(atualizadaRows[0]);
+            } else {
+                resultado.push(conta);
+            }
         }
 
         if (gerenciaTransacao) await client.query('COMMIT');

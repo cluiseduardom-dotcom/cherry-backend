@@ -11,6 +11,8 @@ module.exports = {
     MAX_DIAS_PRAZO: 365,
     // Compra a prazo (fornecedor) informada em meses: até 12 (equivale ao teto de 365 dias). Independente do MAX_MESES_PRAZO do crediário.
     MAX_MESES_PRAZO_COMPRA: 12,
+    // Número de parcelas de uma compra a prazo (sem contar a entrada). Cada parcela vira uma conta a pagar.
+    MAX_PARCELAS_COMPRA: 12,
     MAX_ITENS_POR_DOCUMENTO: 200,
     MAX_PAGAMENTOS_POR_VENDA: 10,
     MAX_QUANTIDADE_ITEM: 100000,
