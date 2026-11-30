@@ -2,8 +2,9 @@ const db = require('../config/db');
 const estoqueRepository = require('./estoqueRepository');
 const contasPagarRepository = require('./contasPagarRepository');
 const AppError = require('../errors/AppError');
-const { MAX_DIAS_PRAZO } = require('../constants/limites');
+const { MAX_DIAS_PRAZO, MAX_MESES_PRAZO_COMPRA } = require('../constants/limites');
 const { inteiroNoIntervalo } = require('../utils/numeros');
+const { somarMeses } = require('../utils/dataSaoPaulo');
 
 // Usa os getters LOCAIS do Date (não toISOString/UTC) de propósito: a mesma
 // armadilha de fuso horário documentada em 006_contas_pagar.sql. data_compra
@@ -29,9 +30,17 @@ function calcularDataVencimento(dataCompra, diasPrazo) {
 // contasPagarRepository.criar(clienteExterno) — mesmo padrão de
 // vendasRepository.criar gerando contas_receber. Qualquer falha em qualquer
 // parte reverte a compra inteira.
-async function criar({ fornecedor_id, data_compra, nota_fiscal, forma_pagamento, dias_prazo, usuario_id, empresa_id, itens }) {
+async function criar({ fornecedor_id, data_compra, nota_fiscal, forma_pagamento, dias_prazo, meses_prazo, usuario_id, empresa_id, itens }) {
     if (dias_prazo != null) {
         inteiroNoIntervalo(dias_prazo, { min: 1, max: MAX_DIAS_PRAZO }, `Prazo em dias deve estar entre 1 e ${MAX_DIAS_PRAZO}`);
+    }
+
+    if (meses_prazo != null) {
+        inteiroNoIntervalo(meses_prazo, { min: 1, max: MAX_MESES_PRAZO_COMPRA }, `Prazo em meses deve estar entre 1 e ${MAX_MESES_PRAZO_COMPRA}`);
+    }
+
+    if (dias_prazo != null && meses_prazo != null) {
+        throw new AppError('Informe o prazo em dias ou em meses, não nos dois', 400);
     }
 
     const client = await db.connect();
@@ -51,10 +60,10 @@ async function criar({ fornecedor_id, data_compra, nota_fiscal, forma_pagamento,
         const fornecedor = fornecedorRows[0];
 
         const compraResult = await client.query(
-            `INSERT INTO compras (empresa_id, fornecedor_id, data_compra, nota_fiscal, forma_pagamento, dias_prazo, status, valor_total)
-             VALUES ($1, $2, $3, $4, $5, $6, 'recebido', 0)
+            `INSERT INTO compras (empresa_id, fornecedor_id, data_compra, nota_fiscal, forma_pagamento, dias_prazo, meses_prazo, status, valor_total)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 'recebido', 0)
              RETURNING *`,
-            [empresa_id, fornecedor_id, data_compra, nota_fiscal ?? null, forma_pagamento ?? 'a_vista', dias_prazo ?? null]
+            [empresa_id, fornecedor_id, data_compra, nota_fiscal ?? null, forma_pagamento ?? 'a_vista', dias_prazo ?? null, meses_prazo ?? null]
         );
 
         const compra = compraResult.rows[0];
@@ -137,7 +146,9 @@ async function criar({ fornecedor_id, data_compra, nota_fiscal, forma_pagamento,
                     descricao: `Compra #${compra.id}`,
                     fornecedor: fornecedor.nome,
                     valor: valorTotal,
-                    data_vencimento: calcularDataVencimento(data_compra, dias_prazo),
+                    data_vencimento: meses_prazo != null
+                        ? somarMeses(data_compra, meses_prazo) // calendário: 27/11 + 1 mês = 27/12; 31/01 + 1 mês = 28/02
+                        : calcularDataVencimento(data_compra, dias_prazo),
                     usuario_id,
                     empresa_id,
                     compra_id: compra.id

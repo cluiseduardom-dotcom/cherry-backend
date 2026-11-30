@@ -93,6 +93,19 @@ describe('criarCompraSchema', () => {
     expect(result.error.issues[0].message).toBe('Informe dias_prazo para compras a prazo');
   });
 
+  test('accepts forma_pagamento prazo with meses_prazo instead of dias_prazo', () => {
+    const result = criarCompraSchema.safeParse({ ...valid, forma_pagamento: 'prazo', meses_prazo: 2 });
+    expect(result.success).toBe(true);
+    expect(result.data.meses_prazo).toBe(2);
+    expect(result.data.dias_prazo).toBeUndefined();
+  });
+
+  test('rejects dias_prazo and meses_prazo together', () => {
+    const result = criarCompraSchema.safeParse({ ...valid, forma_pagamento: 'prazo', dias_prazo: 30, meses_prazo: 1 });
+    expect(result.success).toBe(false);
+    expect(result.error.issues[0].message).toBe('Informe o prazo em dias ou em meses, não nos dois');
+  });
+
   test('rejects an invalid forma_pagamento', () => {
     const result = criarCompraSchema.safeParse({ ...valid, forma_pagamento: 'boleto' });
     expect(result.success).toBe(false);
@@ -148,6 +161,14 @@ describe('criarCompraSchema — limites de segurança (#87)', () => {
 
   test.each([366, 1000000000, 'Infinity', 'NaN'])('rejects dias_prazo %p', (dias_prazo) => {
     expect(criarCompraSchema.safeParse({ ...base, forma_pagamento: 'prazo', dias_prazo }).success).toBe(false);
+  });
+
+  test.each([0, 13, 1000000000, 2.5, 'Infinity', 'NaN'])('rejects meses_prazo %p', (meses_prazo) => {
+    expect(criarCompraSchema.safeParse({ ...base, forma_pagamento: 'prazo', meses_prazo }).success).toBe(false);
+  });
+
+  test('accepts meses_prazo at the ceiling (12)', () => {
+    expect(criarCompraSchema.safeParse({ ...base, forma_pagamento: 'prazo', meses_prazo: 12 }).success).toBe(true);
   });
 
   test('accepts dias_prazo at the ceiling (365)', () => {
