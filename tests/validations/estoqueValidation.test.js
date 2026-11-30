@@ -8,8 +8,18 @@ describe('registrarMovimentacaoSchema', () => {
     ['saida', 'perda'],
     ['ajuste', 'contagem']
   ])('accepts a valid %s payload with motivo %s', (tipo, motivo_codigo) => {
-    const result = registrarMovimentacaoSchema.safeParse({ tipo, quantidade: 10, motivo_codigo });
+    const result = registrarMovimentacaoSchema.safeParse({ tipo, quantidade: 10, motivo_codigo, observacao: 'Saldo de abertura' });
     expect(result.success).toBe(true);
+  });
+
+  test.each([undefined, '', 'ab'])('estoque_inicial exige observação de ao menos 3 caracteres (recebeu %p)', (observacao) => {
+    const result = registrarMovimentacaoSchema.safeParse({ tipo: 'entrada', quantidade: 10, motivo_codigo: 'estoque_inicial', observacao });
+    expect(result.success).toBe(false);
+    expect(result.error.issues[0].path).toEqual(['observacao']);
+  });
+
+  test('estoque_inicial com observação de 3 caracteres é aceito', () => {
+    expect(registrarMovimentacaoSchema.safeParse({ tipo: 'entrada', quantidade: 10, motivo_codigo: 'estoque_inicial', observacao: 'abc' }).success).toBe(true);
   });
 
   test('rejects an invalid tipo', () => {
@@ -23,7 +33,7 @@ describe('registrarMovimentacaoSchema', () => {
   });
 
   test('rejects quantidade = 0 for entrada and saida', () => {
-    const entrada = registrarMovimentacaoSchema.safeParse({ tipo: 'entrada', quantidade: 0, motivo_codigo: 'estoque_inicial' });
+    const entrada = registrarMovimentacaoSchema.safeParse({ tipo: 'entrada', quantidade: 0, motivo_codigo: 'estoque_inicial', observacao: 'Saldo de abertura' });
     expect(entrada.success).toBe(false);
     expect(entrada.error.issues[0].message).toBe('Quantidade deve ser maior que zero');
     expect(registrarMovimentacaoSchema.safeParse({ ...base, quantidade: 0 }).success).toBe(false);
