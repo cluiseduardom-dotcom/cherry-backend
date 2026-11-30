@@ -30,7 +30,9 @@ function makeFakeClient({ conta = {}, contaPorCompra = {} } = {}) {
 
     if (sql.includes('SELECT * FROM contas_pagar WHERE compra_id = $1 AND empresa_id = $2 FOR UPDATE')) {
       return Promise.resolve({
-        rows: contaPorCompra.existe === false ? [] : [{ id: contaPorCompra.id ?? 1, status: contaPorCompra.status ?? 'pendente' }]
+        rows: contaPorCompra.existe === false
+          ? []
+          : contaPorCompra.linhas ?? [{ id: contaPorCompra.id ?? 1, status: contaPorCompra.status ?? 'pendente' }]
       });
     }
 
@@ -204,7 +206,7 @@ describe('criar', () => {
     expect(resultado.compra_id).toBe(3);
     const [sql, params] = db.query.mock.calls[0];
     expect(sql).toContain('INSERT INTO contas_pagar');
-    expect(params).toEqual(['Compra #1', 'Metais & Cia', 100, '2026-09-10', null, null, 2, 9, 3, null]);
+    expect(params).toEqual(['Compra #1', 'Metais & Cia', 100, '2026-09-10', null, null, 2, 9, 3, null, 1, 1]);
   });
 
   test('reuses an external client without managing the transaction', async () => {
@@ -230,7 +232,20 @@ describe('criar', () => {
     });
 
     const [, params] = db.query.mock.calls[0];
-    expect(params[params.length - 1]).toBeNull();
+    expect(params[8]).toBeNull(); // compra_id
+    expect(params.slice(-2)).toEqual([1, 1]); // parcela_numero / parcela_total: "parcela 1 de 1" por padrão
+  });
+
+  test('grava parcela_numero e parcela_total informados (entrada = 0)', async () => {
+    db.query = jest.fn().mockResolvedValue({ rows: [{ id: 1, status: 'pendente' }] });
+
+    await contasPagarRepository.criar({
+      descricao: 'Compra #1 — entrada', valor: 100, data_vencimento: '2026-09-10', usuario_id: 2, empresa_id: 9,
+      compra_id: 3, parcela_numero: 0, parcela_total: 2
+    });
+
+    const [, params] = db.query.mock.calls[0];
+    expect(params.slice(-2)).toEqual([0, 2]);
   });
 });
 
@@ -241,8 +256,36 @@ describe('cancelarPorCompraId', () => {
 
     const resultado = await contasPagarRepository.cancelarPorCompraId(1, 9);
 
-    expect(resultado.status).toBe('cancelado');
+    expect(resultado).toHaveLength(1);
+    expect(resultado[0].status).toBe('cancelado');
     expect(fakeClient.query).toHaveBeenCalledWith('COMMIT');
+  });
+
+  test('cancela todas as contas pendentes de uma compra parcelada (entrada + parcelas)', async () => {
+    const fakeClient = makeFakeClient({ contaPorCompra: { linhas: [
+      { id: 5, status: 'pendente' }, { id: 6, status: 'pendente' }, { id: 7, status: 'pendente' }
+    ] } });
+    db.connect = jest.fn().mockResolvedValue(fakeClient);
+
+    const resultado = await contasPagarRepository.cancelarPorCompraId(1, 9);
+
+    expect(resultado.map((c) => c.status)).toEqual(['cancelado', 'cancelado', 'cancelado']);
+    const cancelamentos = fakeClient.query.mock.calls.filter(([sql]) => sql.includes("SET status = 'cancelado'"));
+    expect(cancelamentos.map(([, params]) => params[0])).toEqual([5, 6, 7]);
+    expect(fakeClient.query).toHaveBeenCalledWith('COMMIT');
+  });
+
+  test('se UMA parcela já foi paga, bloqueia com 409 e não cancela nenhuma das outras', async () => {
+    const fakeClient = makeFakeClient({ contaPorCompra: { linhas: [
+      { id: 5, status: 'pago' }, { id: 6, status: 'pendente' }
+    ] } });
+    db.connect = jest.fn().mockResolvedValue(fakeClient);
+
+    await expect(contasPagarRepository.cancelarPorCompraId(1, 9)).rejects.toMatchObject({ statusCode: 409 });
+
+    const sqlChamados = fakeClient.query.mock.calls.map(([sql]) => sql);
+    expect(sqlChamados.some((sql) => sql.includes("SET status = 'cancelado'"))).toBe(false);
+    expect(sqlChamados).toContain('ROLLBACK');
   });
 
   test('throws 409 and rolls back when the conta is already paga', async () => {
@@ -266,7 +309,7 @@ describe('cancelarPorCompraId', () => {
 
     const resultado = await contasPagarRepository.cancelarPorCompraId(1, 9);
 
-    expect(resultado).toBeNull();
+    expect(resultado).toEqual([]);
     expect(fakeClient.query).toHaveBeenCalledWith('COMMIT');
   });
 

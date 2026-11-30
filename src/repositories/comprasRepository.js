@@ -2,25 +2,9 @@ const db = require('../config/db');
 const estoqueRepository = require('./estoqueRepository');
 const contasPagarRepository = require('./contasPagarRepository');
 const AppError = require('../errors/AppError');
-const { MAX_DIAS_PRAZO, MAX_MESES_PRAZO_COMPRA } = require('../constants/limites');
+const { MAX_DIAS_PRAZO, MAX_MESES_PRAZO_COMPRA, MAX_PARCELAS_COMPRA } = require('../constants/limites');
 const { inteiroNoIntervalo } = require('../utils/numeros');
-const { somarMeses } = require('../utils/dataSaoPaulo');
-
-// Usa os getters LOCAIS do Date (não toISOString/UTC) de propósito: a mesma
-// armadilha de fuso horário documentada em 006_contas_pagar.sql. data_compra
-// chega como string 'YYYY-MM-DD' (nunca um Date), então é quebrada em
-// ano/mes/dia manualmente antes de somar dias_prazo — new Date(ano, mes, dia
-// + diasPrazo) rola mês/ano corretamente.
-function calcularDataVencimento(dataCompra, diasPrazo) {
-    const [ano, mes, dia] = dataCompra.split('-').map(Number);
-    const vencimento = new Date(ano, mes - 1, dia + diasPrazo);
-
-    const anoV = vencimento.getFullYear();
-    const mesV = String(vencimento.getMonth() + 1).padStart(2, '0');
-    const diaV = String(vencimento.getDate()).padStart(2, '0');
-
-    return `${anoV}-${mesV}-${diaV}`;
-}
+const { planejarContasPagar } = require('../utils/parcelasCompra');
 
 // Uma única transação cobre a compra inteira: fornecedor_id e cada
 // produto_id são validados contra a empresa do usuário autenticado, a
@@ -30,7 +14,7 @@ function calcularDataVencimento(dataCompra, diasPrazo) {
 // contasPagarRepository.criar(clienteExterno) — mesmo padrão de
 // vendasRepository.criar gerando contas_receber. Qualquer falha em qualquer
 // parte reverte a compra inteira.
-async function criar({ fornecedor_id, data_compra, nota_fiscal, forma_pagamento, dias_prazo, meses_prazo, usuario_id, empresa_id, itens }) {
+async function criar({ fornecedor_id, data_compra, nota_fiscal, forma_pagamento, dias_prazo, meses_prazo, entrada, parcelas, usuario_id, empresa_id, itens }) {
     if (dias_prazo != null) {
         inteiroNoIntervalo(dias_prazo, { min: 1, max: MAX_DIAS_PRAZO }, `Prazo em dias deve estar entre 1 e ${MAX_DIAS_PRAZO}`);
     }
@@ -41,6 +25,14 @@ async function criar({ fornecedor_id, data_compra, nota_fiscal, forma_pagamento,
 
     if (dias_prazo != null && meses_prazo != null) {
         throw new AppError('Informe o prazo em dias ou em meses, não nos dois', 400);
+    }
+
+    if (parcelas != null) {
+        inteiroNoIntervalo(parcelas, { min: 1, max: MAX_PARCELAS_COMPRA }, `Número de parcelas deve estar entre 1 e ${MAX_PARCELAS_COMPRA}`);
+    }
+
+    if ((parcelas != null || entrada != null) && forma_pagamento !== 'prazo') {
+        throw new AppError('Parcelas e entrada só se aplicam a compras a prazo', 400);
     }
 
     const client = await db.connect();
@@ -138,28 +130,42 @@ async function criar({ fornecedor_id, data_compra, nota_fiscal, forma_pagamento,
             valores.flat()
         );
 
-        let contaPagar = null;
+        const contasPagar = [];
 
         if (forma_pagamento === 'prazo') {
-            contaPagar = await contasPagarRepository.criar(
-                {
-                    descricao: `Compra #${compra.id}`,
-                    fornecedor: fornecedor.nome,
-                    valor: valorTotal,
-                    data_vencimento: meses_prazo != null
-                        ? somarMeses(data_compra, meses_prazo) // calendário: 27/11 + 1 mês = 27/12; 31/01 + 1 mês = 28/02
-                        : calcularDataVencimento(data_compra, dias_prazo),
-                    usuario_id,
-                    empresa_id,
-                    compra_id: compra.id
-                },
-                client
-            );
+            // Uma conta por parcela (e uma para a entrada, se houver): a soma é sempre o valor total da compra.
+            const plano = planejarContasPagar({
+                compraId: compra.id,
+                valorTotal,
+                dataCompra: data_compra,
+                diasPrazo: dias_prazo,
+                mesesPrazo: meses_prazo,
+                entrada,
+                parcelas
+            });
+
+            for (const conta of plano) {
+                contasPagar.push(await contasPagarRepository.criar(
+                    {
+                        descricao: conta.descricao,
+                        fornecedor: fornecedor.nome,
+                        valor: conta.valor,
+                        data_vencimento: conta.vencimento,
+                        usuario_id,
+                        empresa_id,
+                        compra_id: compra.id,
+                        parcela_numero: conta.numero,
+                        parcela_total: conta.total
+                    },
+                    client
+                ));
+            }
         }
 
         await client.query('COMMIT');
 
-        return { ...compra, valor_total: valorTotal, itens: itensRows, conta_pagar: contaPagar };
+        // conta_pagar (singular) fica por compatibilidade: é a primeira conta gerada (a única, em compra sem parcelamento).
+        return { ...compra, valor_total: valorTotal, itens: itensRows, conta_pagar: contasPagar[0] ?? null, contas_pagar: contasPagar };
 
     } catch (error) {
         await client.query('ROLLBACK');
@@ -227,7 +233,15 @@ async function buscarPorId(id, empresa_id) {
         [id, empresa_id]
     );
 
-    return { ...compra, itens: itensRows };
+    const { rows: contasRows } = await db.query(
+        `SELECT id, descricao, valor, data_vencimento, status, parcela_numero, parcela_total
+         FROM contas_pagar
+         WHERE compra_id = $1 AND empresa_id = $2
+         ORDER BY parcela_numero, id`,
+        [id, empresa_id]
+    );
+
+    return { ...compra, itens: itensRows, contas_pagar: contasRows };
 }
 
 // Estorna o estoque de cada item (saída compensatória, motivo

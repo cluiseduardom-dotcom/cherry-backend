@@ -100,6 +100,27 @@ describe('criarCompraSchema', () => {
     expect(result.data.dias_prazo).toBeUndefined();
   });
 
+  test('accepts parcelas and entrada on a prazo compra', () => {
+    const result = criarCompraSchema.safeParse({ ...valid, forma_pagamento: 'prazo', dias_prazo: 30, parcelas: 2, entrada: 100 });
+    expect(result.success).toBe(true);
+    expect(result.data.parcelas).toBe(2);
+    expect(result.data.entrada).toBe(100);
+  });
+
+  test.each([{ parcelas: 2 }, { entrada: 100 }])('rejects %o on an à vista compra', (extra) => {
+    const result = criarCompraSchema.safeParse({ ...valid, forma_pagamento: 'a_vista', ...extra });
+    expect(result.success).toBe(false);
+    expect(result.error.issues[0].message).toBe('Parcelas e entrada só se aplicam a compras a prazo');
+  });
+
+  test.each([0, 13, 2.5, -1])('rejects parcelas %p', (parcelas) => {
+    expect(criarCompraSchema.safeParse({ ...valid, forma_pagamento: 'prazo', dias_prazo: 30, parcelas }).success).toBe(false);
+  });
+
+  test.each([0, -5, 'abc'])('rejects entrada %p', (entrada) => {
+    expect(criarCompraSchema.safeParse({ ...valid, forma_pagamento: 'prazo', dias_prazo: 30, entrada }).success).toBe(false);
+  });
+
   test('rejects dias_prazo and meses_prazo together', () => {
     const result = criarCompraSchema.safeParse({ ...valid, forma_pagamento: 'prazo', dias_prazo: 30, meses_prazo: 1 });
     expect(result.success).toBe(false);

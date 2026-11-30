@@ -1,5 +1,5 @@
 const { z } = require('zod');
-const { MAX_DIAS_PRAZO, MAX_MESES_PRAZO_COMPRA, MAX_ITENS_POR_DOCUMENTO, MAX_QUANTIDADE_ITEM, MAX_VALOR_MONETARIO } = require('../constants/limites');
+const { MAX_DIAS_PRAZO, MAX_MESES_PRAZO_COMPRA, MAX_PARCELAS_COMPRA, MAX_ITENS_POR_DOCUMENTO, MAX_QUANTIDADE_ITEM, MAX_VALOR_MONETARIO } = require('../constants/limites');
 
 // data_compra/data_de/data_ate ficam como string 'YYYY-MM-DD' (z.iso.date),
 // nunca viram objeto Date — mesma armadilha de fuso horário já documentada em
@@ -19,6 +19,10 @@ const criarCompraSchema = z.object({
     forma_pagamento: z.enum(['a_vista', 'prazo'], { error: 'Forma de pagamento inválida' }).optional(),
     dias_prazo: z.coerce.number({ error: 'Prazo em dias deve ser maior que zero' }).int().positive('Prazo em dias deve ser maior que zero').max(MAX_DIAS_PRAZO, `Prazo em dias deve ser no máximo ${MAX_DIAS_PRAZO}`).optional(),
     meses_prazo: z.coerce.number({ error: 'Prazo em meses deve ser maior que zero' }).int().positive('Prazo em meses deve ser maior que zero').max(MAX_MESES_PRAZO_COMPRA, `Prazo em meses deve ser no máximo ${MAX_MESES_PRAZO_COMPRA}`).optional(),
+    // Compra a prazo parcelada: `parcelas` contas iguais, a cada `prazo` (dias ou meses) a partir da data da compra
+    // (prazo 30 dias x 2 parcelas = vencem em 30 e 60 dias). `entrada` é a parte paga já na data da compra (vira a conta 0).
+    parcelas: z.coerce.number({ error: 'Número de parcelas inválido' }).int('Número de parcelas inválido').min(1, 'Número de parcelas inválido').max(MAX_PARCELAS_COMPRA, `Máximo de ${MAX_PARCELAS_COMPRA} parcelas`).optional(),
+    entrada: z.coerce.number({ error: 'Valor da entrada inválido' }).positive('A entrada deve ser maior que zero').max(MAX_VALOR_MONETARIO, 'Valor da entrada acima do limite').optional(),
     itens: z.array(
         z.object({
             produto_id: z.coerce.number({ error: 'Produto inválido' }).int().positive('Produto inválido'),
@@ -35,6 +39,9 @@ const criarCompraSchema = z.object({
 }).refine((data) => data.dias_prazo === undefined || data.meses_prazo === undefined, {
     message: 'Informe o prazo em dias ou em meses, não nos dois',
     path: ['meses_prazo']
+}).refine((data) => data.forma_pagamento === 'prazo' || (data.parcelas === undefined && data.entrada === undefined), {
+    message: 'Parcelas e entrada só se aplicam a compras a prazo',
+    path: ['parcelas']
 });
 
 const listarComprasSchema = z.object({
