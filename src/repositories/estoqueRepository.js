@@ -2,6 +2,7 @@ const db = require('../config/db');
 const AppError = require('../errors/AppError');
 const unidadesRepository = require('./unidadesRastreadasRepository');
 const { sqlDiaSP } = require('../utils/dataSaoPaulo');
+const { ORIGENS_ENTRADA } = require('../validations/entradasEstoqueValidation');
 
 // Local Central da empresa. Criado sob demanda para empresas novas (a migration 058 já cobre
 // as existentes); ON CONFLICT DO NOTHING + SELECT é seguro com criações concorrentes.
@@ -433,7 +434,47 @@ async function listarMovimentacoesRelatorio({ limit, offset, produto_id, data_de
     return { items: rows, total: Number(countRows[0].count) };
 }
 
+// Quais produtos deram entrada (e quando, de onde, de quem): uma linha por produto, para a tela de Estoque filtrar os cards.
+// Só entradas de mercadoria (origem em ORIGENS_ENTRADA); entrada de compra CANCELADA não conta (o estorno é uma saída à parte).
+// `fornecedor_id` só alcança entradas por compra: movimentação de recebimento/estoque inicial não guarda fornecedor.
+async function listarEntradasPorProduto({ empresa_id, data_de, data_ate, origem, fornecedor_id }) {
+    const condicoes = ['m.empresa_id = $1', "m.tipo = 'entrada'", 'm.origem = ANY($2)', "(m.compra_id IS NULL OR c.status <> 'cancelado')"];
+    const valores = [empresa_id, origem !== undefined ? [origem] : ORIGENS_ENTRADA];
+
+    if (data_de !== undefined) {
+        valores.push(data_de);
+        condicoes.push(sqlDiaSP('m.criado_em') + ' >= $' + valores.length);
+    }
+
+    if (data_ate !== undefined) {
+        valores.push(data_ate);
+        condicoes.push(sqlDiaSP('m.criado_em') + ' <= $' + valores.length);
+    }
+
+    if (fornecedor_id !== undefined) {
+        valores.push(fornecedor_id);
+        condicoes.push('c.fornecedor_id = $' + valores.length);
+    }
+
+    const { rows } = await db.query(
+        `SELECT m.produto_id,
+                to_char(MAX(${sqlDiaSP('m.criado_em')}), 'YYYY-MM-DD') AS ultima_entrada,
+                SUM(m.quantidade)::int AS quantidade_entrada,
+                ARRAY_AGG(DISTINCT m.origem ORDER BY m.origem) AS origens,
+                COALESCE(ARRAY_AGG(DISTINCT c.fornecedor_id) FILTER (WHERE c.fornecedor_id IS NOT NULL), '{}') AS fornecedor_ids
+         FROM movimentacoes_estoque m
+         LEFT JOIN compras c ON c.id = m.compra_id AND c.empresa_id = m.empresa_id
+         WHERE ${condicoes.join(' AND ')}
+         GROUP BY m.produto_id
+         ORDER BY MAX(m.criado_em) DESC, m.produto_id`,
+        valores
+    );
+
+    return rows;
+}
+
 module.exports = {
+    listarEntradasPorProduto,
     criarMovimentacao,
     criarEntradasIniciaisEmLote,
     garantirLocalCentral,

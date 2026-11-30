@@ -111,6 +111,12 @@ async function alertasEstoqueBaixo(empresaId) {
     return estoqueRepository.getEstoqueBaixo(empresaId);
 }
 
+async function listarEntradasPorProduto(filtros, empresaId) {
+    const items = await estoqueRepository.listarEntradasPorProduto({ ...filtros, empresa_id: empresaId });
+
+    return { items, total: items.length };
+}
+
 async function listarMovimentacoesRelatorio(filtros, empresaId) {
     const { page, pageSize } = filtros;
     const limit = pageSize;
@@ -138,5 +144,6 @@ module.exports = {
     listarLocais,
     historicoPorProduto,
     alertasEstoqueBaixo,
-    listarMovimentacoesRelatorio
+    listarMovimentacoesRelatorio,
+    listarEntradasPorProduto
 };

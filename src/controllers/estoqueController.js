@@ -3,6 +3,7 @@ const response = require('../utils/response');
 const AppError = require('../errors/AppError');
 const { registrarMovimentacaoSchema } = require('../validations/estoqueValidation');
 const { listarMovimentacoesRelatorioSchema } = require('../validations/listarMovimentacoesEstoqueValidation');
+const { listarEntradasSchema } = require('../validations/entradasEstoqueValidation');
 
 function parseId(value) {
     const id = Number(value);
@@ -23,6 +24,25 @@ function parsePaginacao(query) {
     if (pageSize > 100) pageSize = 100;
 
     return { page, pageSize };
+}
+
+async function listarEntradas(req, res, next) {
+    try {
+        const parsed = listarEntradasSchema.safeParse({
+            data_de: req.query.data_de,
+            data_ate: req.query.data_ate,
+            origem: req.query.origem,
+            fornecedor_id: req.query.fornecedor_id
+        });
+
+        if (!parsed.success) {
+            throw new AppError(parsed.error.issues[0].message, 400);
+        }
+
+        return response.success(res, await estoqueService.listarEntradasPorProduto(parsed.data, req.usuario.empresa_id));
+    } catch (error) {
+        next(error);
+    }
 }
 
 async function listarMovimentacoesRelatorio(req, res, next) {
@@ -120,5 +140,6 @@ module.exports = {
     saldosPorLocal,
     listarLocais,
     alertas,
-    listarMovimentacoesRelatorio
+    listarMovimentacoesRelatorio,
+    listarEntradas
 };
