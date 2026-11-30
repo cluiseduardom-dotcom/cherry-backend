@@ -9,6 +9,8 @@ module.exports = {
     MAX_MESES_PRAZO: 6,
     MAX_HORIZONTE_CREDIARIO_MESES: 6,
     MAX_DIAS_PRAZO: 365,
+    // Compra a prazo (fornecedor) informada em meses: até 12 (equivale ao teto de 365 dias). Independente do MAX_MESES_PRAZO do crediário.
+    MAX_MESES_PRAZO_COMPRA: 12,
     MAX_ITENS_POR_DOCUMENTO: 200,
     MAX_PAGAMENTOS_POR_VENDA: 10,
     MAX_QUANTIDADE_ITEM: 100000,

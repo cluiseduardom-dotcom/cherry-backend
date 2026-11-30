@@ -177,6 +177,45 @@ describe('criar', () => {
     expect(fakeClient.query).toHaveBeenCalledWith('COMMIT');
   });
 
+  test.each([
+    ['2026-11-27', 1, '2026-12-27'],
+    ['2026-01-31', 1, '2026-02-28'],
+    ['2026-11-30', 3, '2027-02-28'],
+    ['2026-08-10', 12, '2027-08-10']
+  ])('prazo em meses: compra em %s + %i mes(es) vence em %s (calendário, não 30 dias)', async (data_compra, meses_prazo, vencimento) => {
+    const fakeClient = makeFakeClient({ produtos: { 1: { ativo: true } } });
+    db.connect = jest.fn().mockResolvedValue(fakeClient);
+    estoqueRepository.criarMovimentacao.mockResolvedValue({ movimentacao: { id: 1 } });
+    contasPagarRepository.criar.mockResolvedValue({ id: 1 });
+
+    await comprasRepository.criar({
+      fornecedor_id: 3, data_compra, forma_pagamento: 'prazo', meses_prazo,
+      usuario_id: 2, empresa_id: 9, itens: [{ produto_id: 1, quantidade: 1, custo_unitario: 10 }]
+    });
+
+    expect(contasPagarRepository.criar).toHaveBeenCalledWith(expect.objectContaining({ data_vencimento: vencimento }), fakeClient);
+
+    const insert = fakeClient.query.mock.calls.find(([sql]) => /INSERT INTO compras/.test(sql));
+    expect(insert[1]).toEqual([9, 3, data_compra, null, 'prazo', null, meses_prazo]);
+  });
+
+  test('prazo em dias continua gravando dias_prazo e meses_prazo nulo', async () => {
+    const fakeClient = makeFakeClient({ produtos: { 1: { ativo: true } } });
+    db.connect = jest.fn().mockResolvedValue(fakeClient);
+    estoqueRepository.criarMovimentacao.mockResolvedValue({ movimentacao: { id: 1 } });
+    contasPagarRepository.criar.mockResolvedValue({ id: 1 });
+
+    await comprasRepository.criar({
+      fornecedor_id: 3, data_compra: '2026-11-27', forma_pagamento: 'prazo', dias_prazo: 30,
+      usuario_id: 2, empresa_id: 9, itens: [{ produto_id: 1, quantidade: 1, custo_unitario: 10 }]
+    });
+
+    expect(contasPagarRepository.criar).toHaveBeenCalledWith(expect.objectContaining({ data_vencimento: '2026-12-27' }), fakeClient);
+
+    const insert = fakeClient.query.mock.calls.find(([sql]) => /INSERT INTO compras/.test(sql));
+    expect(insert[1]).toEqual([9, 3, '2026-11-27', null, 'prazo', 30, null]);
+  });
+
   test('links each stock entrada movement back to the compra via compra_id', async () => {
     const fakeClient = makeFakeClient({ produtos: { 1: { ativo: true }, 2: { ativo: true } } });
     db.connect = jest.fn().mockResolvedValue(fakeClient);

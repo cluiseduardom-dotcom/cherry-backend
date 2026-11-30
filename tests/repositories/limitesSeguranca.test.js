@@ -42,3 +42,21 @@ describe('comprasRepository.criar — teto de dias_prazo', () => {
     expect(db.connect).not.toHaveBeenCalled();
   });
 });
+
+describe('comprasRepository.criar — meses_prazo', () => {
+  test.each([13, 1000000000, 0, Infinity, 2.5])('rejeita meses_prazo %p com 400 antes de abrir conexão', async (meses_prazo) => {
+    await expect(
+      comprasRepository.criar({ fornecedor_id: 1, data_compra: '2026-10-01', forma_pagamento: 'prazo', meses_prazo, usuario_id: 1, empresa_id: 1, itens })
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    expect(db.connect).not.toHaveBeenCalled();
+  });
+
+  test('rejeita dias_prazo e meses_prazo juntos com 400 antes de abrir conexão', async () => {
+    await expect(
+      comprasRepository.criar({ fornecedor_id: 1, data_compra: '2026-10-01', forma_pagamento: 'prazo', dias_prazo: 30, meses_prazo: 1, usuario_id: 1, empresa_id: 1, itens })
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    expect(db.connect).not.toHaveBeenCalled();
+  });
+});

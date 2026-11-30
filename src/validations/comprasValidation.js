@@ -1,5 +1,5 @@
 const { z } = require('zod');
-const { MAX_DIAS_PRAZO, MAX_ITENS_POR_DOCUMENTO, MAX_QUANTIDADE_ITEM, MAX_VALOR_MONETARIO } = require('../constants/limites');
+const { MAX_DIAS_PRAZO, MAX_MESES_PRAZO_COMPRA, MAX_ITENS_POR_DOCUMENTO, MAX_QUANTIDADE_ITEM, MAX_VALOR_MONETARIO } = require('../constants/limites');
 
 // data_compra/data_de/data_ate ficam como string 'YYYY-MM-DD' (z.iso.date),
 // nunca viram objeto Date — mesma armadilha de fuso horário já documentada em
@@ -11,13 +11,14 @@ const dataISO = (mensagem) => z.iso.date({ error: mensagem });
 // custo_unitario é digitado manualmente (não vem de um preço vigente
 // travado, diferente de vendas): validado aqui, não recalculado depois.
 // dias_prazo só é obrigatório quando forma_pagamento = 'prazo' — mesma lógica
-// de vendas.dias_prazo.
+// de vendas.dias_prazo. O prazo pode ser em dias (dias_prazo) OU em meses (meses_prazo), nunca os dois.
 const criarCompraSchema = z.object({
     fornecedor_id: z.coerce.number({ error: 'Fornecedor inválido' }).int().positive('Fornecedor inválido'),
     data_compra: dataISO('Data da compra inválida'),
     nota_fiscal: z.string().optional(),
     forma_pagamento: z.enum(['a_vista', 'prazo'], { error: 'Forma de pagamento inválida' }).optional(),
     dias_prazo: z.coerce.number({ error: 'Prazo em dias deve ser maior que zero' }).int().positive('Prazo em dias deve ser maior que zero').max(MAX_DIAS_PRAZO, `Prazo em dias deve ser no máximo ${MAX_DIAS_PRAZO}`).optional(),
+    meses_prazo: z.coerce.number({ error: 'Prazo em meses deve ser maior que zero' }).int().positive('Prazo em meses deve ser maior que zero').max(MAX_MESES_PRAZO_COMPRA, `Prazo em meses deve ser no máximo ${MAX_MESES_PRAZO_COMPRA}`).optional(),
     itens: z.array(
         z.object({
             produto_id: z.coerce.number({ error: 'Produto inválido' }).int().positive('Produto inválido'),
@@ -28,9 +29,12 @@ const criarCompraSchema = z.object({
                 .max(500, 'No máximo 500 IMEI/séries por item').optional()
         }).strict()
     ).min(1, 'A compra deve ter ao menos um item').max(MAX_ITENS_POR_DOCUMENTO, `A compra deve ter no máximo ${MAX_ITENS_POR_DOCUMENTO} itens`)
-}).strict().refine((data) => data.forma_pagamento !== 'prazo' || data.dias_prazo !== undefined, {
+}).strict().refine((data) => data.forma_pagamento !== 'prazo' || data.dias_prazo !== undefined || data.meses_prazo !== undefined, {
     message: 'Informe dias_prazo para compras a prazo',
     path: ['dias_prazo']
+}).refine((data) => data.dias_prazo === undefined || data.meses_prazo === undefined, {
+    message: 'Informe o prazo em dias ou em meses, não nos dois',
+    path: ['meses_prazo']
 });
 
 const listarComprasSchema = z.object({
