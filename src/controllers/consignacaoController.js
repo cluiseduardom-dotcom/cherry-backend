@@ -1,0 +1,77 @@
+const service = require('../services/consignacaoVinculosService');
+const response = require('../utils/response');
+const AppError = require('../errors/AppError');
+const {
+    criarVinculoSchema, consultarConviteSchema, aceitarConviteSchema, motivoSchema, semCorpoSchema, listarVinculosSchema
+} = require('../validations/consignacaoValidation');
+
+function parseId(valor) {
+    const id = Number(valor);
+    if (!Number.isInteger(id) || id <= 0) throw new AppError('ID inválido', 400);
+    return id;
+}
+
+function parseCorpo(schema, corpo) {
+    const r = schema.safeParse(corpo ?? {});
+    if (!r.success) throw new AppError(r.error.issues[0].message, 400);
+    return r.data;
+}
+
+function paginacao(query) {
+    let page = parseInt(query.page, 10);
+    let pageSize = parseInt(query.pageSize, 10);
+    if (!Number.isInteger(page) || page < 1) page = 1;
+    if (!Number.isInteger(pageSize) || pageSize < 1) pageSize = 20;
+    if (pageSize > 100) pageSize = 100;
+    return { page, pageSize };
+}
+
+const rota = (fn) => async (req, res, next) => {
+    try {
+        return await fn(req, res);
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const criar = rota(async (req, res) => {
+    const dados = parseCorpo(criarVinculoSchema, req.body);
+    return response.success(res, await service.criar(dados, req.usuario), 201);
+});
+
+const listar = rota(async (req, res) => {
+    const filtros = parseCorpo(listarVinculosSchema, { status: req.query.status });
+    return response.success(res, await service.listar({ ...filtros, ...paginacao(req.query) }, req.usuario));
+});
+
+const obter = rota(async (req, res) => response.success(res, await service.obter(parseId(req.params.id), req.usuario)));
+
+const renovarConvite = rota(async (req, res) => {
+    const id = parseId(req.params.id);
+    parseCorpo(semCorpoSchema, req.body);
+    return response.success(res, await service.renovarConvite(id, req.usuario));
+});
+
+const cancelar = rota(async (req, res) => {
+    const id = parseId(req.params.id);
+    const { motivo } = parseCorpo(motivoSchema, req.body);
+    return response.success(res, await service.cancelar(id, motivo, req.usuario));
+});
+
+const encerrar = rota(async (req, res) => {
+    const id = parseId(req.params.id);
+    const { motivo } = parseCorpo(motivoSchema, req.body);
+    return response.success(res, await service.encerrar(id, motivo, req.usuario));
+});
+
+const consultarConvite = rota(async (req, res) => {
+    const { codigo } = parseCorpo(consultarConviteSchema, req.body);
+    return response.success(res, await service.consultarConvite(codigo, req.usuario));
+});
+
+const aceitarConvite = rota(async (req, res) => {
+    const dados = parseCorpo(aceitarConviteSchema, req.body);
+    return response.success(res, await service.aceitarConvite(dados, req.usuario));
+});
+
+module.exports = { criar, listar, obter, renovarConvite, cancelar, encerrar, consultarConvite, aceitarConvite };

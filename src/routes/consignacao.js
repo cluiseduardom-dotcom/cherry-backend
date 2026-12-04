@@ -1,0 +1,20 @@
+const express = require('express');
+const router = express.Router();
+const controller = require('../controllers/consignacaoController');
+const limiteConvite = require('../middlewares/convitesConsignacaoRateLimiter');
+
+// Montado em app.js com authMiddleware, requireAdmin e exigirFuncionalidade('consignacao'): o vínculo é um
+// contrato entre empresas, só o administrador de cada uma o cria, aceita, cancela ou encerra.
+// Quem é consignante ou consignatária em cada vínculo é decidido no service, pela empresa do JWT.
+
+router.post('/vinculos', controller.criar);
+router.get('/vinculos', controller.listar);
+router.get('/vinculos/:id', controller.obter);
+router.post('/vinculos/:id/convite', controller.renovarConvite);
+router.post('/vinculos/:id/cancelar', controller.cancelar);
+router.post('/vinculos/:id/encerrar', controller.encerrar);
+
+router.post('/convites/consultar', limiteConvite, controller.consultarConvite);
+router.post('/convites/aceitar', limiteConvite, controller.aceitarConvite);
+
+module.exports = router;
