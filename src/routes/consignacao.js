@@ -22,6 +22,10 @@ router.post('/remessas/:id/aceitar', controller.aceitarRemessa);
 router.post('/remessas/:id/recusar', controller.recusarRemessa);
 router.post('/remessas/:id/cancelar', controller.cancelarRemessa);
 
+// Vendas, estornos e perdas em tempo real (as duas pontas) e o resumo do vínculo.
+router.get('/eventos', controller.listarEventos);
+router.get('/vinculos/:id/resumo', controller.resumoVinculo);
+
 router.post('/convites/consultar', limiteConvite, controller.consultarConvite);
 router.post('/convites/aceitar', limiteConvite, controller.aceitarConvite);
 

@@ -61,11 +61,16 @@ const listarRemessasSchema = z.object({
     vinculo_id: z.coerce.number({ error: 'Vínculo inválido' }).int('Vínculo inválido').positive('Vínculo inválido').optional()
 });
 
+const listarEventosSchema = z.object({
+    tipo: z.enum(['venda', 'estorno', 'perda'], { error: 'Tipo inválido' }).optional(),
+    vinculo_id: z.coerce.number({ error: 'Vínculo inválido' }).int('Vínculo inválido').positive('Vínculo inválido').optional()
+});
+
 const listarVinculosSchema = z.object({
     status: z.enum(['pendente', 'ativo', 'cancelado', 'encerrado'], { error: 'Status inválido' }).optional()
 });
 
 module.exports = {
     criarVinculoSchema, consultarConviteSchema, aceitarConviteSchema, motivoSchema, semCorpoSchema, listarVinculosSchema,
-    criarRemessaSchema, listarRemessasSchema
+    criarRemessaSchema, listarRemessasSchema, listarEventosSchema
 };

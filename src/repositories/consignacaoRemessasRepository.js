@@ -295,7 +295,7 @@ async function aceitar({ empresa_id, id, usuario_id }) {
 
             const mov = await estoqueRepository.criarMovimentacao({
                 produto_id: produtoId, tipo: 'entrada', quantidade: item.quantidade, usuario_id, empresa_id,
-                motivo: `Consignação: remessa #${r.id}`, origem: 'consignacao'
+                motivo: `Consignação: remessa #${r.id}`, origem: 'consignacao', consignacao: 'remessa'
             }, client);
             if (mov.erro) throw new AppError('Não foi possível dar entrada nas peças da remessa', 409);
 
