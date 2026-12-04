@@ -177,6 +177,10 @@ async function produtosVendidos(empresaId, dataDe, dataAte) {
     return rows;
 }
 
+// Peça consignada (de terceiro, migration 141) não é patrimônio de quem a vende: o valor de custo dela não entra nos totais.
+// O repasse que o parceiro deve é dívida contabilizada no acerto, não estoque próprio.
+const CUSTO_PROPRIO = (saldo) => `CASE WHEN p.origem = 'consignado' THEN 0 ELSE ${saldo} * p.custo END`;
+
 // Produtos ativos, com estoque, que não tiveram nenhuma venda no período (capital parado).
 async function produtosSemVenda(empresaId, dataDe, dataAte, limite = 50) {
     const filtro = `p.empresa_id = $1 AND p.ativo = TRUE AND p.tipo = 'acabado' AND p.estoque_atual > 0
@@ -190,14 +194,14 @@ async function produtosSemVenda(empresaId, dataDe, dataAte, limite = 50) {
     const [resumo, lista] = await Promise.all([
         db.query(
             `SELECT COUNT(*)::int AS produtos, COALESCE(SUM(p.estoque_atual), 0) AS unidades,
-                    COALESCE(SUM(p.estoque_atual * p.custo), 0) AS valor_custo
+                    COALESCE(SUM(${CUSTO_PROPRIO('p.estoque_atual')}), 0) AS valor_custo
                FROM produtos p WHERE ${filtro}`,
             [empresaId, dataDe, dataAte]
         ),
         db.query(
-            `SELECT p.id AS produto_id, p.sku, p.nome, p.estoque_atual, p.custo
+            `SELECT p.id AS produto_id, p.sku, p.nome, p.estoque_atual, p.custo, p.origem
                FROM produtos p WHERE ${filtro}
-              ORDER BY p.estoque_atual * p.custo DESC, p.nome
+              ORDER BY ${CUSTO_PROPRIO('p.estoque_atual')} DESC, p.nome
               LIMIT $4`,
             [empresaId, dataDe, dataAte, limite]
         )
@@ -236,13 +240,13 @@ async function posicaoEstoque(empresaId, { localId, tipoProduto, somenteComSaldo
         db.query(
             `SELECT COUNT(*)::int AS produtos,
                     COALESCE(SUM(${saldo}), 0) AS unidades,
-                    COALESCE(SUM(${saldo} * p.custo), 0) AS valor_custo,
+                    COALESCE(SUM(${CUSTO_PROPRIO(saldo)}), 0) AS valor_custo,
                     COUNT(*) FILTER (WHERE ${saldo} <= p.estoque_minimo AND p.estoque_minimo > 0)::int AS abaixo_minimo
                ${origem} ${filtro}`,
             valores
         ),
         db.query(
-            `SELECT p.id AS produto_id, p.sku, p.nome, p.unidade, p.ativo, p.estoque_minimo, p.custo,
+            `SELECT p.id AS produto_id, p.sku, p.nome, p.unidade, p.ativo, p.estoque_minimo, p.custo, p.origem,
                     ${saldo} AS saldo
                ${origem} ${filtro}
               ORDER BY p.nome, p.id
@@ -259,7 +263,7 @@ async function resumoPorLocal(empresaId, tipoProduto) {
         `SELECT l.id AS local_id, l.nome, l.tipo,
                 COUNT(p.id) FILTER (WHERE el.saldo > 0)::int AS produtos,
                 COALESCE(SUM(el.saldo), 0) AS unidades,
-                COALESCE(SUM(el.saldo * p.custo), 0) AS valor_custo
+                COALESCE(SUM(${CUSTO_PROPRIO('el.saldo')}), 0) AS valor_custo
            FROM locais_estoque l
            LEFT JOIN estoque_locais el ON el.local_id = l.id AND el.empresa_id = l.empresa_id
            LEFT JOIN produtos p ON p.id = el.produto_id AND p.empresa_id = l.empresa_id AND p.tipo = $2

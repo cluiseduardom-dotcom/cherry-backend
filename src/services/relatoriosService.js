@@ -208,7 +208,8 @@ async function produtos({ data_de: dataDe, data_ate: dataAte, ordem, limite }, u
                 sku: p.sku,
                 nome: p.nome,
                 estoque_atual: num(p.estoque_atual),
-                ...(verCustos ? { valor_custo: dinheiro(num(p.estoque_atual) * num(p.custo)) } : {})
+                ...(verCustos ? { valor_custo: dinheiro(p.origem === 'consignado' ? 0 : num(p.estoque_atual) * num(p.custo)) } : {}),
+                ...(p.origem === 'consignado' ? { consignado: true } : {})
             }))
         }
     };
@@ -270,7 +271,8 @@ async function inventario({ local_id: localId, tipo, somente_com_saldo: somenteC
                 saldo,
                 estoque_minimo: num(l.estoque_minimo),
                 abaixo_minimo: num(l.estoque_minimo) > 0 && saldo <= num(l.estoque_minimo),
-                ...(verValores ? { custo_unitario: dinheiro(l.custo), valor_custo: dinheiro(saldo * num(l.custo)) } : {})
+                ...(verValores ? { custo_unitario: dinheiro(l.custo), valor_custo: dinheiro(l.origem === 'consignado' ? 0 : saldo * num(l.custo)) } : {}),
+                ...(l.origem === 'consignado' ? { consignado: true } : {})
             };
         }),
         page,
