@@ -12,7 +12,7 @@ const AppError = require('../errors/AppError');
 // estoqueRepository é carregado sob demanda: ele também chama este módulo (registro de perda).
 const estoque = () => require('./estoqueRepository');
 
-const TIPOS_FLUXO = Object.freeze(['venda', 'estorno_venda', 'remessa', 'interno', 'evento']);
+const TIPOS_FLUXO = Object.freeze(['venda', 'estorno_venda', 'remessa', 'interno', 'evento', 'devolucao']);
 
 function divergencia() {
     return new AppError('O estoque desta peça consignada não confere com o da empresa dona das peças. Fale com ela antes de continuar.', 409);
@@ -246,9 +246,17 @@ async function resumo(empresa_id, vinculo_id) {
          FROM consignacao_eventos WHERE empresa_id = $1 AND vinculo_id = $2`,
         [v.empresa_id, v.id]
     );
-    return { vinculo_id: v.id, empresa_id: v.empresa_id, ...pecas, ...mov };
+    // Peças já saídas do parceiro, a caminho da consignante (devolução pendente); recebidas não contam mais.
+    const { rows: [dev] } = await db.query(
+        `SELECT COALESCE(SUM(i.quantidade), 0)::int AS em_devolucao
+         FROM devolucao_consignacao_itens i
+         JOIN devolucoes_consignacao d ON d.id = i.devolucao_id AND d.empresa_id = i.empresa_id
+         WHERE d.empresa_id = $1 AND d.vinculo_id = $2 AND d.status = 'pendente'`,
+        [v.empresa_id, v.id]
+    );
+    return { vinculo_id: v.id, empresa_id: v.empresa_id, ...pecas, ...mov, ...dev };
 }
 
 module.exports = {
-    TIPOS_FLUXO, registrarVendas, estornarVenda, registrarPerda, localDeVinculoAtivo, listar, resumo
+    TIPOS_FLUXO, alocarFifo, registrarVendas, estornarVenda, registrarPerda, localDeVinculoAtivo, listar, resumo
 };

@@ -145,3 +145,27 @@ Fecha os eventos em aberto de um período e transforma o saldo em dinheiro a pag
 | `GET /acertos/:id` (com `eventos`) | as duas |
 | `POST /acertos/:id/confirmar` · `POST /acertos/:id/contestar` `{ motivo }` | consignatária |
 | `POST /acertos/:id/cancelar` `{ motivo }` · `POST /acertos/:id/receber` `{ data_recebimento? }` | consignante |
+
+## Fatia 5 — devolução de peças não vendidas (migration 144)
+Como na remessa, **quem envia cria e quem recebe aceita**. Devolução não é dinheiro: não gera evento nem entra no acerto.
+
+| Status | Quem | O que acontece |
+|---|---|---|
+| `pendente` | consignatária (`POST /vinculos/:id/devolucoes`) | as peças **saem do estoque dela na hora** (não podem mais ser vendidas) e os itens de remessa são baixados em FIFO (cada item da devolução congela a referência e o repasse da remessa de onde veio). Na consignante, as peças continuam no local consignado. |
+| `recebida` | consignante, com `destino_local_id?` (Central ou maleta; padrão Central) | na mesma transação: saída do local consignado do vínculo e entrada no destino |
+| `recusada` | consignante, com motivo (ex.: as peças não chegaram) | as peças voltam ao local de onde saíram na consignatária e aos itens de remessa |
+| `cancelada` | consignatária, com motivo | idem |
+
+- Só peças consignadas **deste** vínculo, com saldo no local de origem (padrão: Central da consignatária).
+- Resumo do vínculo ganha `pecas_em_devolucao` (pendentes); `pecas_com_parceiro` já não conta as que estão voltando.
+- Encerrar o vínculo continua exigindo o consignado zerado: devolução pendente segura o encerramento até ser recebida.
+- A consignante não vê o local nem o produto da consignatária; a consignatária não vê o destino.
+
+### Rotas
+| Método e rota | Quem |
+|---|---|
+| `POST /vinculos/:id/devolucoes` `{ itens: [{ produto_id, quantidade }], origem_local_id?, observacao? }` | consignatária (`produto_id` = o produto consignado dela) |
+| `GET /vinculos/:id/pecas` (peças deste vínculo com saldo, para montar a devolução) | consignatária |
+| `GET /devolucoes?vinculo_id=&status=&page=&pageSize=` · `GET /devolucoes/:id` | as duas |
+| `POST /devolucoes/:id/receber` `{ destino_local_id? }` · `POST /devolucoes/:id/recusar` `{ motivo }` | consignante |
+| `POST /devolucoes/:id/cancelar` `{ motivo }` | consignatária |

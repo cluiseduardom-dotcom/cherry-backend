@@ -2,11 +2,13 @@ const service = require('../services/consignacaoVinculosService');
 const remessas = require('../services/consignacaoRemessasService');
 const eventos = require('../services/consignacaoEventosService');
 const acertos = require('../services/consignacaoAcertosService');
+const devolucoes = require('../services/consignacaoDevolucoesService');
 const response = require('../utils/response');
 const AppError = require('../errors/AppError');
 const {
     criarVinculoSchema, consultarConviteSchema, aceitarConviteSchema, motivoSchema, semCorpoSchema, listarVinculosSchema,
-    criarRemessaSchema, listarRemessasSchema, listarEventosSchema, fecharAcertoSchema, receberAcertoSchema, listarAcertosSchema
+    criarRemessaSchema, listarRemessasSchema, listarEventosSchema, fecharAcertoSchema, receberAcertoSchema, listarAcertosSchema,
+    criarDevolucaoSchema, receberDevolucaoSchema, listarDevolucoesSchema
 } = require('../validations/consignacaoValidation');
 
 function parseId(valor) {
@@ -153,9 +155,43 @@ const receberAcerto = rota(async (req, res) => {
     return response.success(res, await acertos.receber(id, dados, req.usuario));
 });
 
+const criarDevolucao = rota(async (req, res) => {
+    const vinculoId = parseId(req.params.id);
+    const dados = parseCorpo(criarDevolucaoSchema, req.body);
+    return response.success(res, await devolucoes.criar(vinculoId, dados, req.usuario), 201);
+});
+
+const pecasParaDevolver = rota(async (req, res) => response.success(res, await devolucoes.pecas(parseId(req.params.id), req.usuario)));
+
+const listarDevolucoes = rota(async (req, res) => {
+    const filtros = parseCorpo(listarDevolucoesSchema, { status: req.query.status, vinculo_id: req.query.vinculo_id });
+    return response.success(res, await devolucoes.listar({ ...filtros, ...paginacao(req.query) }, req.usuario));
+});
+
+const obterDevolucao = rota(async (req, res) => response.success(res, await devolucoes.obter(parseId(req.params.id), req.usuario)));
+
+const receberDevolucao = rota(async (req, res) => {
+    const id = parseId(req.params.id);
+    const dados = parseCorpo(receberDevolucaoSchema, req.body);
+    return response.success(res, await devolucoes.receber(id, dados, req.usuario));
+});
+
+const recusarDevolucao = rota(async (req, res) => {
+    const id = parseId(req.params.id);
+    const { motivo } = parseCorpo(motivoSchema, req.body);
+    return response.success(res, await devolucoes.recusar(id, motivo, req.usuario));
+});
+
+const cancelarDevolucao = rota(async (req, res) => {
+    const id = parseId(req.params.id);
+    const { motivo } = parseCorpo(motivoSchema, req.body);
+    return response.success(res, await devolucoes.cancelar(id, motivo, req.usuario));
+});
+
 module.exports = {
     criar, listar, obter, renovarConvite, cancelar, encerrar, consultarConvite, aceitarConvite,
     criarRemessa, listarRemessas, obterRemessa, aceitarRemessa, recusarRemessa, cancelarRemessa,
     listarEventos, resumoVinculo,
-    fecharAcerto, listarAcertos, obterAcerto, confirmarAcerto, contestarAcerto, cancelarAcerto, receberAcerto
+    fecharAcerto, listarAcertos, obterAcerto, confirmarAcerto, contestarAcerto, cancelarAcerto, receberAcerto,
+    criarDevolucao, pecasParaDevolver, listarDevolucoes, obterDevolucao, receberDevolucao, recusarDevolucao, cancelarDevolucao
 };

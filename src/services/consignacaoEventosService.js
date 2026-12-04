@@ -51,6 +51,7 @@ async function resumo(vinculo_id, usuario) {
         valor_repasse_com_parceiro: reais(r.valor_repasse_com_parceiro),
         pecas_vendidas: r.vendidas,
         pecas_perdidas: r.perdidas,
+        pecas_em_devolucao: r.em_devolucao,
         devido_em_aberto: reais(r.devido_em_aberto)
     };
 }

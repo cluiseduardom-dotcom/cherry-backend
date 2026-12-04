@@ -143,7 +143,8 @@ async function aplicarRastreio(client, { tipo, produto_id, empresa_id, usuario_i
 // Consignação entre empresas (migrations 141/142). `consignacao` diz de qual fluxo vem a movimentação:
 //   'venda' (saída do PDV/loja; o evento é gravado pela venda), 'estorno_venda' (volta do cancelamento; idem),
 //   'remessa' (entrada do aceite da remessa), 'interno' (troca de local na mesma empresa, ex.: Reserva da loja),
-//   'evento' (perna da consignante gravada por um evento de consignação).
+//   'evento' (perna da consignante gravada por um evento de consignação),
+//   'devolucao' (saída/volta da peça na consignatária pela devolução à consignante; não é perda).
 // * Produto CONSIGNADO (de terceiro) sem fluxo informado e sem transferência: entrada ou ajuste para mais é recusado;
 //   saída ou ajuste para menos (perda, avaria, brinde, contagem) grava um evento de PERDA, devido pela referência cheia.
 // * Local consignado de um vínculo ATIVO (na consignante) só se movimenta por transferência de remessa ou por evento.

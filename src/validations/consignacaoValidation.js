@@ -82,11 +82,32 @@ const listarAcertosSchema = z.object({
     vinculo_id: z.coerce.number({ error: 'Vínculo inválido' }).int('Vínculo inválido').positive('Vínculo inválido').optional()
 });
 
+const criarDevolucaoSchema = z.object({
+    origem_local_id: idPositivo('Local de origem').optional(),
+    itens: z.array(z.object({
+        produto_id: idPositivo('Produto'),
+        quantidade: idPositivo('Quantidade').max(1000000, 'Quantidade muito alta')
+    }).strict(), { error: 'Informe os itens' })
+        .min(1, 'Informe ao menos um item')
+        .max(LIMITES.REMESSA_MAX_ITENS, `Máximo de ${LIMITES.REMESSA_MAX_ITENS} itens por devolução`),
+    observacao: z.string().trim().max(500, 'Observação muito longa').optional()
+}).strict().refine((d) => new Set(d.itens.map((i) => i.produto_id)).size === d.itens.length, {
+    message: 'Produto repetido nos itens', path: ['itens']
+});
+
+const receberDevolucaoSchema = z.object({ destino_local_id: idPositivo('Local de destino').optional() }).strict();
+
+const listarDevolucoesSchema = z.object({
+    status: z.enum(['pendente', 'recebida', 'recusada', 'cancelada'], { error: 'Status inválido' }).optional(),
+    vinculo_id: z.coerce.number({ error: 'Vínculo inválido' }).int('Vínculo inválido').positive('Vínculo inválido').optional()
+});
+
 const listarVinculosSchema = z.object({
     status: z.enum(['pendente', 'ativo', 'cancelado', 'encerrado'], { error: 'Status inválido' }).optional()
 });
 
 module.exports = {
     criarVinculoSchema, consultarConviteSchema, aceitarConviteSchema, motivoSchema, semCorpoSchema, listarVinculosSchema,
-    criarRemessaSchema, listarRemessasSchema, listarEventosSchema, fecharAcertoSchema, receberAcertoSchema, listarAcertosSchema
+    criarRemessaSchema, listarRemessasSchema, listarEventosSchema, fecharAcertoSchema, receberAcertoSchema, listarAcertosSchema,
+    criarDevolucaoSchema, receberDevolucaoSchema, listarDevolucoesSchema
 };
