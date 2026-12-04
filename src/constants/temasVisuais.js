@@ -1,7 +1,8 @@
-// Conjunto fechado de identidades visuais. Deve acompanhar o CHECK das migrations 081 e 130
+// Conjunto fechado de identidades visuais. Deve acompanhar o CHECK das migrations 081, 130 e 140
 // e os temas do cherry-frontend (src/theme/themes.js).
 // `emilly` é tema de DEMONSTRAÇÃO (confeitaria de teste, migration 130): fácil de remover se não seguir.
-const TEMAS_VISUAIS = Object.freeze(['vertumno', 'cherry', 'valvazori', 'emilly']);
+// `vivaz` = Vivaz Barbearia (migration 140).
+const TEMAS_VISUAIS = Object.freeze(['vertumno', 'cherry', 'valvazori', 'emilly', 'vivaz']);
 const TEMA_VISUAL_PADRAO = 'vertumno';
 
 // Ausente, desconhecido ou inválido cai no padrão: o login nunca quebra por causa do tema.
