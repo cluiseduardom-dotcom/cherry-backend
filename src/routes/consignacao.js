@@ -14,6 +14,14 @@ router.post('/vinculos/:id/convite', controller.renovarConvite);
 router.post('/vinculos/:id/cancelar', controller.cancelar);
 router.post('/vinculos/:id/encerrar', controller.encerrar);
 
+// Remessa: a consignante cria e cancela; a consignatária aceita ou recusa (o service confere a ponta).
+router.post('/vinculos/:id/remessas', controller.criarRemessa);
+router.get('/remessas', controller.listarRemessas);
+router.get('/remessas/:id', controller.obterRemessa);
+router.post('/remessas/:id/aceitar', controller.aceitarRemessa);
+router.post('/remessas/:id/recusar', controller.recusarRemessa);
+router.post('/remessas/:id/cancelar', controller.cancelarRemessa);
+
 router.post('/convites/consultar', limiteConvite, controller.consultarConvite);
 router.post('/convites/aceitar', limiteConvite, controller.aceitarConvite);
 
