@@ -163,7 +163,7 @@ describe('venda no parceiro', () => {
         // Com o parceiro: 2 colares × repasse 170 = 340. Devido: 204 + 110,50.
         expect(resumo.body.data).toEqual({
             vinculo_id: C.vinculoId, papel: 'consignante', pecas_com_parceiro: 2, valor_repasse_com_parceiro: 340,
-            pecas_vendidas: 3, pecas_perdidas: 0, devido_em_aberto: 314.5
+            pecas_vendidas: 3, pecas_perdidas: 0, pecas_em_devolucao: 0, devido_em_aberto: 314.5
         });
     });
 
