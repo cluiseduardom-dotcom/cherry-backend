@@ -26,6 +26,15 @@ router.post('/remessas/:id/cancelar', controller.cancelarRemessa);
 router.get('/eventos', controller.listarEventos);
 router.get('/vinculos/:id/resumo', controller.resumoVinculo);
 
+// Acerto do período: a consignante fecha, cancela e registra o recebimento; a consignatária confirma ou contesta.
+router.post('/vinculos/:id/acertos', controller.fecharAcerto);
+router.get('/acertos', controller.listarAcertos);
+router.get('/acertos/:id', controller.obterAcerto);
+router.post('/acertos/:id/confirmar', controller.confirmarAcerto);
+router.post('/acertos/:id/contestar', controller.contestarAcerto);
+router.post('/acertos/:id/cancelar', controller.cancelarAcerto);
+router.post('/acertos/:id/receber', controller.receberAcerto);
+
 router.post('/convites/consultar', limiteConvite, controller.consultarConvite);
 router.post('/convites/aceitar', limiteConvite, controller.aceitarConvite);
 

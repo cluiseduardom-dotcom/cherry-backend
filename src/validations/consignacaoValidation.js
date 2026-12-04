@@ -66,11 +66,27 @@ const listarEventosSchema = z.object({
     vinculo_id: z.coerce.number({ error: 'Vínculo inválido' }).int('Vínculo inválido').positive('Vínculo inválido').optional()
 });
 
+const dataIso = (rotulo) => z.string({ error: `${rotulo} inválida` }).regex(/^\d{4}-\d{2}-\d{2}$/, `${rotulo} inválida (use AAAA-MM-DD)`)
+    .refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v, `${rotulo} inválida`);
+
+const fecharAcertoSchema = z.object({
+    data_corte: dataIso('Data de corte').optional(),
+    data_vencimento: dataIso('Data de vencimento').optional(),
+    observacao: z.string().trim().max(500, 'Observação muito longa').optional()
+}).strict();
+
+const receberAcertoSchema = z.object({ data_recebimento: dataIso('Data de recebimento').optional() }).strict();
+
+const listarAcertosSchema = z.object({
+    status: z.enum(['pendente', 'confirmado', 'contestado', 'cancelado', 'recebido'], { error: 'Status inválido' }).optional(),
+    vinculo_id: z.coerce.number({ error: 'Vínculo inválido' }).int('Vínculo inválido').positive('Vínculo inválido').optional()
+});
+
 const listarVinculosSchema = z.object({
     status: z.enum(['pendente', 'ativo', 'cancelado', 'encerrado'], { error: 'Status inválido' }).optional()
 });
 
 module.exports = {
     criarVinculoSchema, consultarConviteSchema, aceitarConviteSchema, motivoSchema, semCorpoSchema, listarVinculosSchema,
-    criarRemessaSchema, listarRemessasSchema, listarEventosSchema
+    criarRemessaSchema, listarRemessasSchema, listarEventosSchema, fecharAcertoSchema, receberAcertoSchema, listarAcertosSchema
 };

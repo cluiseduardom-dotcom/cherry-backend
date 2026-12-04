@@ -1,11 +1,12 @@
 const service = require('../services/consignacaoVinculosService');
 const remessas = require('../services/consignacaoRemessasService');
 const eventos = require('../services/consignacaoEventosService');
+const acertos = require('../services/consignacaoAcertosService');
 const response = require('../utils/response');
 const AppError = require('../errors/AppError');
 const {
     criarVinculoSchema, consultarConviteSchema, aceitarConviteSchema, motivoSchema, semCorpoSchema, listarVinculosSchema,
-    criarRemessaSchema, listarRemessasSchema, listarEventosSchema
+    criarRemessaSchema, listarRemessasSchema, listarEventosSchema, fecharAcertoSchema, receberAcertoSchema, listarAcertosSchema
 } = require('../validations/consignacaoValidation');
 
 function parseId(valor) {
@@ -115,8 +116,46 @@ const listarEventos = rota(async (req, res) => {
 
 const resumoVinculo = rota(async (req, res) => response.success(res, await eventos.resumo(parseId(req.params.id), req.usuario)));
 
+const fecharAcerto = rota(async (req, res) => {
+    const vinculoId = parseId(req.params.id);
+    const dados = parseCorpo(fecharAcertoSchema, req.body);
+    return response.success(res, await acertos.fechar(vinculoId, dados, req.usuario), 201);
+});
+
+const listarAcertos = rota(async (req, res) => {
+    const filtros = parseCorpo(listarAcertosSchema, { status: req.query.status, vinculo_id: req.query.vinculo_id });
+    return response.success(res, await acertos.listar({ ...filtros, ...paginacao(req.query) }, req.usuario));
+});
+
+const obterAcerto = rota(async (req, res) => response.success(res, await acertos.obter(parseId(req.params.id), req.usuario)));
+
+const confirmarAcerto = rota(async (req, res) => {
+    const id = parseId(req.params.id);
+    parseCorpo(semCorpoSchema, req.body);
+    return response.success(res, await acertos.confirmar(id, req.usuario));
+});
+
+const contestarAcerto = rota(async (req, res) => {
+    const id = parseId(req.params.id);
+    const { motivo } = parseCorpo(motivoSchema, req.body);
+    return response.success(res, await acertos.contestar(id, motivo, req.usuario));
+});
+
+const cancelarAcerto = rota(async (req, res) => {
+    const id = parseId(req.params.id);
+    const { motivo } = parseCorpo(motivoSchema, req.body);
+    return response.success(res, await acertos.cancelar(id, motivo, req.usuario));
+});
+
+const receberAcerto = rota(async (req, res) => {
+    const id = parseId(req.params.id);
+    const dados = parseCorpo(receberAcertoSchema, req.body);
+    return response.success(res, await acertos.receber(id, dados, req.usuario));
+});
+
 module.exports = {
     criar, listar, obter, renovarConvite, cancelar, encerrar, consultarConvite, aceitarConvite,
     criarRemessa, listarRemessas, obterRemessa, aceitarRemessa, recusarRemessa, cancelarRemessa,
-    listarEventos, resumoVinculo
+    listarEventos, resumoVinculo,
+    fecharAcerto, listarAcertos, obterAcerto, confirmarAcerto, contestarAcerto, cancelarAcerto, receberAcerto
 };

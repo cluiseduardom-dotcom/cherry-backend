@@ -108,7 +108,7 @@ baixa (ou devolve) o local consignado da consignante também na mesma transaçã
 - **Peça consignada não entra** por entrada avulsa, compra, recebimento ou ajuste para mais (409): só pela remessa.
 - **Local consignado de vínculo ativo:** na consignante, ninguém o movimenta à mão (movimentação avulsa, conferência com ajuste); só por remessa e por evento.
 - Preço praticado = preço unitário do item da venda (antes do desconto geral da venda). A consignante só o vê se o vínculo compartilha (`compartilha_preco_venda`).
-- Na consignante, a venda do parceiro **não** entra no faturamento nem no Dashboard: fica na visão de consignação; a conta a receber nasce no acerto (fatia 4).
+- Na consignante, a venda do parceiro **não** entra no faturamento nem no Dashboard: fica na visão de consignação; o valor a receber nasce no acerto.
 
 Função central: `estoqueRepository.criarMovimentacao` recebe `consignacao` ('venda', 'estorno_venda', 'remessa', 'interno', 'evento') de cada fluxo; sem ele, uma saída de peça consignada é perda e uma entrada é recusada.
 
@@ -118,5 +118,30 @@ Função central: `estoqueRepository.criarMovimentacao` recebe `consignacao` ('v
 | `GET /eventos?vinculo_id=&tipo=&page=&pageSize=` | as duas | eventos com peça, quantidade, referência, repasse, preço praticado, devido e `acertado`; a consignatária vê também o nº da venda |
 | `GET /vinculos/:id/resumo` | as duas | `pecas_com_parceiro`, `valor_repasse_com_parceiro`, `pecas_vendidas`, `pecas_perdidas`, `devido_em_aberto` |
 
-## Próxima fatia
-4. **Acerto** — fechamento periódico dos eventos em aberto, conta a pagar na consignatária e conta a receber na consignante.
+## Fatia 4 — acerto (migration 143)
+Fecha os eventos em aberto de um período e transforma o saldo em dinheiro a pagar pela consignatária.
+
+| Status | Quem leva até ele | O que acontece |
+|---|---|---|
+| `pendente` | consignante (`POST /vinculos/:id/acertos`) | congela `data_corte`, `ultimo_evento_id`, `quantidade_eventos` e `total` (soma dos `valor_devido` em aberto até o fim do dia de corte, horário de São Paulo). Nada é marcado ainda. |
+| `contestado` | consignatária, com motivo | o acerto fica parado; a consignante cancela e fecha de novo |
+| `cancelado` | consignante, com motivo (de `pendente` ou `contestado`) | libera para fechar outro |
+| `confirmado` | consignatária | na mesma transação: confere que os eventos ainda somam o que foi fechado (senão 409), grava `acerto_id` neles e cria a **conta a pagar da consignatária** (fornecedor = consignante, categoria `Consignação`, vencimento do acerto) |
+| `recebido` | consignante, com `data_recebimento` | registro do dinheiro recebido; a consignante não tem conta a receber no ERP (`contas_receber` exige venda), o acerto é o próprio recebível |
+
+- **Um acerto pendente por vínculo** (índice único parcial). Contestado/cancelado não bloqueiam.
+- **Padrões:** `data_corte` = hoje (SP), nunca futura; `data_vencimento` = corte + 5 dias, nunca antes do corte.
+- **Saldo zero ou negativo** (só créditos de estornos) não fecha acerto: os créditos ficam abertos e abatem o próximo.
+- **Venda depois do fechamento** fica fora do acerto (eventos com id maior que `ultimo_evento_id`) e entra no próximo.
+- **Evento acertado é imutável:** o trigger de `consignacao_eventos` deixa preencher `acerto_id` uma única vez. Estorno de venda já acertada vira crédito no próximo acerto.
+- **Encerrar o vínculo** também exige zero eventos em aberto e nenhum acerto `pendente`/`contestado` (além de zero peças no consignado).
+- A consignante vê o status do pagamento da conta da consignatária (`pagamento_parceiro`), não o id dela; a consignatária vê o nº da venda de cada evento.
+
+### Rotas
+| Método e rota | Quem |
+|---|---|
+| `POST /vinculos/:id/acertos` `{ data_corte?, data_vencimento?, observacao? }` | consignante |
+| `GET /acertos?vinculo_id=&status=&page=&pageSize=` | as duas |
+| `GET /acertos/:id` (com `eventos`) | as duas |
+| `POST /acertos/:id/confirmar` · `POST /acertos/:id/contestar` `{ motivo }` | consignatária |
+| `POST /acertos/:id/cancelar` `{ motivo }` · `POST /acertos/:id/receber` `{ data_recebimento? }` | consignante |

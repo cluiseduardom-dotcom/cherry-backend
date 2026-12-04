@@ -275,6 +275,17 @@ async function encerrar({ empresa_id, id, usuario_id, motivo }) {
             throw new AppError('Ainda há peças no consignado ou a caminho dele; recolha as peças e faça o acerto antes de encerrar', 409);
         }
 
+        // Valores em aberto (vendas/perdas ainda não acertadas) ou acerto aguardando resposta também impedem o encerramento.
+        const { rows: [{ abertos }] } = await client.query(
+            `SELECT (SELECT COUNT(*) FROM consignacao_eventos WHERE empresa_id = $1 AND vinculo_id = $2 AND acerto_id IS NULL)
+                  + (SELECT COUNT(*) FROM acertos_consignacao WHERE empresa_id = $1 AND vinculo_id = $2 AND status IN ('pendente', 'contestado'))
+                    AS abertos`,
+            [v.empresa_id, id]
+        );
+        if (Number(abertos) > 0) {
+            throw new AppError('Há vendas ou perdas ainda não acertadas neste vínculo; faça o acerto antes de encerrar', 409);
+        }
+
         await client.query(
             `UPDATE vinculos_consignacao
              SET status = 'encerrado', encerrado_por = $3, encerrado_por_empresa_id = $4, encerrado_em = NOW(),
