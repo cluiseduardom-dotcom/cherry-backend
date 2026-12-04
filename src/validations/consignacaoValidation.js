@@ -34,10 +34,38 @@ const motivoSchema = z.object({ motivo }).strict();
 
 const semCorpoSchema = z.object({}).strict();
 
+const idPositivo = (rotulo) => z.number({ error: `${rotulo} inválido` }).int(`${rotulo} inválido`).positive(`${rotulo} inválido`);
+
+// Preço de referência: valor em reais com até 2 casas, > 0. Ausente = preço vigente da consignante (o mais recente).
+const precoReferencia = z.number({ error: 'Preço de referência inválido' })
+    .positive('Preço de referência deve ser maior que zero')
+    .max(99999999.99, 'Preço de referência muito alto')
+    .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-9, 'Preço de referência com no máximo 2 casas decimais');
+
+const criarRemessaSchema = z.object({
+    origem_local_id: idPositivo('Local de origem'),
+    itens: z.array(z.object({
+        produto_id: idPositivo('Produto'),
+        quantidade: idPositivo('Quantidade').max(1000000, 'Quantidade muito alta'),
+        preco_referencia: precoReferencia.optional()
+    }).strict(), { error: 'Informe os itens' })
+        .min(1, 'Informe ao menos um item')
+        .max(LIMITES.REMESSA_MAX_ITENS, `Máximo de ${LIMITES.REMESSA_MAX_ITENS} itens por remessa`),
+    observacao: z.string().trim().max(500, 'Observação muito longa').optional()
+}).strict().refine((d) => new Set(d.itens.map((i) => i.produto_id)).size === d.itens.length, {
+    message: 'Produto repetido nos itens', path: ['itens']
+});
+
+const listarRemessasSchema = z.object({
+    status: z.enum(['pendente', 'aceita', 'recusada', 'cancelada'], { error: 'Status inválido' }).optional(),
+    vinculo_id: z.coerce.number({ error: 'Vínculo inválido' }).int('Vínculo inválido').positive('Vínculo inválido').optional()
+});
+
 const listarVinculosSchema = z.object({
     status: z.enum(['pendente', 'ativo', 'cancelado', 'encerrado'], { error: 'Status inválido' }).optional()
 });
 
 module.exports = {
-    criarVinculoSchema, consultarConviteSchema, aceitarConviteSchema, motivoSchema, semCorpoSchema, listarVinculosSchema
+    criarVinculoSchema, consultarConviteSchema, aceitarConviteSchema, motivoSchema, semCorpoSchema, listarVinculosSchema,
+    criarRemessaSchema, listarRemessasSchema
 };

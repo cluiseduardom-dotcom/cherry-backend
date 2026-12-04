@@ -59,13 +59,29 @@ async function evento(client, { empresa_id, transferencia_id, acao, executado_po
     );
 }
 
+// Local ligado a um vínculo de consignação ATIVO (migration 139) só se movimenta pelos fluxos da consignação
+// (remessa, venda, acerto): uma transferência manual dessincronizaria o estoque da consignante com o da consignatária.
+async function recusarLocalDeConsignacao(client, empresa_id, localIds) {
+    const { rows } = await client.query(
+        `SELECT 1 FROM vinculos_consignacao
+         WHERE empresa_id = $1 AND status = 'ativo' AND local_id = ANY($2::int[]) LIMIT 1`,
+        [empresa_id, localIds]
+    );
+    if (rows.length) {
+        throw new AppError('Este local é de uma consignação ativa: as peças entram e saem dele pela remessa e pelo acerto da consignação', 409);
+    }
+}
+
 // Cria a transferência pendente e já tira a mercadoria da origem para o "Em trânsito", tudo numa
 // transação. `autorizar(origem, destino)` é a regra de quem pode criar (decidida no service).
-async function criar({ empresa_id, usuario_id, origem_local_id, destino_local_id, itens, observacao, autorizar }) {
-    const client = await db.connect();
+// `clienteExterno`: participa da transação de quem chama (remessa de consignação); quem abriu é quem fecha.
+// `viaConsignacao`: só a remessa pode usar um local de consignação ativa como destino.
+async function criar({ empresa_id, usuario_id, origem_local_id, destino_local_id, itens, observacao, autorizar, viaConsignacao = false }, clienteExterno = null) {
+    const client = clienteExterno || await db.connect();
+    const gerenciaTransacao = !clienteExterno;
 
     try {
-        await client.query('BEGIN');
+        if (gerenciaTransacao) await client.query('BEGIN');
 
         const locais = await buscarLocais(client, empresa_id, [origem_local_id, destino_local_id]);
         const origem = locais.get(origem_local_id);
@@ -82,6 +98,7 @@ async function criar({ empresa_id, usuario_id, origem_local_id, destino_local_id
             throw new AppError('A Reserva online é controlada pelos pedidos da loja e não participa de transferências', 400);
         }
         await autorizar(origem, destino);
+        if (!viaConsignacao) await recusarLocalDeConsignacao(client, empresa_id, [origem_local_id, destino_local_id]);
 
         const ordenados = [...itens].sort((a, b) => a.produto_id - b.produto_id);
         // Trava os produtos já aqui, em ordem crescente de id, ANTES de inserir qualquer linha que os
@@ -114,14 +131,14 @@ async function criar({ empresa_id, usuario_id, origem_local_id, destino_local_id
         }
 
         await evento(client, { empresa_id, transferencia_id, acao: 'criar', executado_por: usuario_id, motivo: observacao });
-        await client.query('COMMIT');
+        if (gerenciaTransacao) await client.query('COMMIT');
 
         return transferencia_id;
     } catch (error) {
-        await client.query('ROLLBACK');
+        if (gerenciaTransacao) await client.query('ROLLBACK');
         throw error;
     } finally {
-        client.release();
+        if (gerenciaTransacao) client.release();
     }
 }
 
@@ -134,11 +151,23 @@ const DESFECHOS = {
 // Aceitar, recusar ou cancelar uma transferência PENDENTE. A linha é travada (FOR UPDATE): dois
 // cliques/requisições simultâneos nunca movem o estoque duas vezes (o 2º vê o status já resolvido).
 // `autorizar(transferenciaComLocais)` é a regra de quem pode (decidida no service).
-async function resolver({ empresa_id, id, acao, usuario_id, motivo, autorizar }) {
+// A transferência de uma remessa de consignação só é resolvida pela própria remessa (`viaConsignacao`), dentro da
+// transação dela (`clienteExterno`): aceitar pela tela de Transferências pularia o aceite da consignatária.
+async function resolver({ empresa_id, id, acao, usuario_id, motivo, autorizar, viaConsignacao = false }, clienteExterno = null) {
     const desfecho = DESFECHOS[acao];
 
-    return executarComLock('transferencias_estoque', { coluna: 'id', valor: id }, empresa_id, null, async (t, client) => {
+    return executarComLock('transferencias_estoque', { coluna: 'id', valor: id }, empresa_id, clienteExterno, async (t, client) => {
         if (!t) throw new AppError('Transferência não encontrada', 404);
+
+        if (!viaConsignacao) {
+            const { rows: daRemessa } = await client.query(
+                'SELECT 1 FROM remessas_consignacao WHERE empresa_id = $1 AND transferencia_id = $2',
+                [empresa_id, id]
+            );
+            if (daRemessa.length) {
+                throw new AppError('Esta transferência é de uma remessa de consignação: ela é resolvida pela remessa', 409);
+            }
+        }
 
         const locais = await buscarLocais(client, empresa_id, [t.origem_local_id, t.destino_local_id]);
         autorizar({ ...t, origem: locais.get(t.origem_local_id), destino: locais.get(t.destino_local_id) });

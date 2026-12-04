@@ -4,7 +4,8 @@ const dataISO = (mensagem) => z.iso.date({ error: mensagem });
 
 // Origens que contam como "entrada" de mercadoria (movimentacoes_estoque.origem, migration 080). Transferência entre locais e
 // movimentações antigas sem origem não entram: não são mercadoria que chegou.
-const ORIGENS_ENTRADA = Object.freeze(['compra', 'recebimento', 'estoque_inicial', 'recebimento_sem_compra']);
+// 'consignacao': peças recebidas por remessa de consignação (migration 141), na consignatária.
+const ORIGENS_ENTRADA = Object.freeze(['compra', 'recebimento', 'estoque_inicial', 'recebimento_sem_compra', 'consignacao']);
 
 const listarEntradasSchema = z.object({
     data_de: dataISO('Data inicial inválida').optional(),

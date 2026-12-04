@@ -56,8 +56,41 @@ final dentro de `prazo_devolucao_dias` volta ao consignado e estorna a venda nas
 
 Valores: `comissao_pct` 0 ≤ p < 100 (até 2 casas); `prazo_devolucao_dias` 0–90 (padrão 7); `periodicidade_acerto` `semanal` | `quinzenal` | `mensal` (padrão).
 
+## Fatia 2 — remessa (migration `141`)
+
+### Fluxo
+1. **Criar** (consignante): `POST /vinculos/:id/remessas`. Por baixo é uma **transferência pendente** da origem (Central ou
+   maleta) para o local consignado do vínculo: as peças vão para "Em trânsito" na consignante. Cada item congela
+   `preco_referencia`, `comissao_pct` (a do vínculo) e `valor_repasse = round(referência × (100 − comissão) / 100, 2)`.
+   Sem `preco_referencia` no item, vale o **preço vigente mais recente** da consignante (qualquer canal); sem preço = 409.
+2. **Aceitar** (consignatária): na mesma transação
+   - a transferência é concluída na consignante (peças no consignado);
+   - cada peça vira, ou reforça, um **produto de terceiro** na consignatária (`produtos.origem = 'consignado'`, ligado ao
+     vínculo e ao produto de origem): custo = repasse, SKU `CONS<vínculo>-<produto>`, preço inicial = referência em todo
+     canal ativo, código de barras da etiqueta da consignante copiado (se não colidir com um código da consignatária);
+   - entrada no Central da consignatária, com `origem = 'consignacao'` (aparece em `/estoque/entradas`).
+   Na reposição do mesmo produto o produto do salão é reaproveitado: o custo passa a ser o repasse novo e **o preço dele não muda**.
+   A resposta traz `avisos` (código de barras não copiado, SKU ocupado, empresa sem canal ativo).
+3. **Recusar** (consignatária, `{ motivo }`) ou **cancelar** (consignante, `{ motivo }`): a transferência volta à origem.
+
+### Regras
+- A transferência de uma remessa só é resolvida pela remessa (pela tela de Transferências = 409).
+- Um local de **vínculo ativo** não entra em transferência manual (409): as peças entram pela remessa e saem pela venda e pelo acerto.
+- Produto com rastreio por unidade (IMEI/série), insumo ou produto consignado de terceiros não entra em remessa.
+- A consignatária nunca recebe custo de aquisição, SKU, local de origem nem ids da consignante.
+- Na consignante, a perna resolvida pela consignatária fica em nome de quem criou a remessa (a FK exige usuário da
+  consignante); quem respondeu de verdade fica na remessa (`resolvido_por` + `resolvido_por_empresa_id`).
+
+### Rotas (`/consignacao`, admin + funcionalidade `consignacao`)
+| Método e rota | Quem | Corpo |
+|---|---|---|
+| `POST /vinculos/:id/remessas` | consignante | `{ origem_local_id, itens: [{ produto_id, quantidade, preco_referencia? }], observacao? }` (até 200 itens) |
+| `GET /remessas?vinculo_id=&status=&page=&pageSize=` | as duas | lista com `papel` e `totais` |
+| `GET /remessas/:id` | as duas | remessa com `itens` e `totais` |
+| `POST /remessas/:id/aceitar` | consignatária | sem corpo → remessa + `avisos` |
+| `POST /remessas/:id/recusar` | consignatária | `{ motivo }` |
+| `POST /remessas/:id/cancelar` | consignante | `{ motivo }` |
+
 ## Próximas fatias
-2. **Remessa** — transferência da consignante para o local do vínculo, com preço de referência e repasse congelados por item;
-   o aceite cria o produto "de terceiro" na consignatária (sem custo de aquisição, sem lote).
 3. **Eventos de venda** — venda, estorno e perda na consignatária geram eventos idempotentes, com baixa FIFO na consignante e a visão em tempo real.
 4. **Acerto** — fechamento periódico, conta a pagar na consignatária e conta a receber na consignante.

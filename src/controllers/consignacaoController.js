@@ -1,8 +1,10 @@
 const service = require('../services/consignacaoVinculosService');
+const remessas = require('../services/consignacaoRemessasService');
 const response = require('../utils/response');
 const AppError = require('../errors/AppError');
 const {
-    criarVinculoSchema, consultarConviteSchema, aceitarConviteSchema, motivoSchema, semCorpoSchema, listarVinculosSchema
+    criarVinculoSchema, consultarConviteSchema, aceitarConviteSchema, motivoSchema, semCorpoSchema, listarVinculosSchema,
+    criarRemessaSchema, listarRemessasSchema
 } = require('../validations/consignacaoValidation');
 
 function parseId(valor) {
@@ -74,4 +76,38 @@ const aceitarConvite = rota(async (req, res) => {
     return response.success(res, await service.aceitarConvite(dados, req.usuario));
 });
 
-module.exports = { criar, listar, obter, renovarConvite, cancelar, encerrar, consultarConvite, aceitarConvite };
+const criarRemessa = rota(async (req, res) => {
+    const vinculoId = parseId(req.params.id);
+    const dados = parseCorpo(criarRemessaSchema, req.body);
+    return response.success(res, await remessas.criar(vinculoId, dados, req.usuario), 201);
+});
+
+const listarRemessas = rota(async (req, res) => {
+    const filtros = parseCorpo(listarRemessasSchema, { status: req.query.status, vinculo_id: req.query.vinculo_id });
+    return response.success(res, await remessas.listar({ ...filtros, ...paginacao(req.query) }, req.usuario));
+});
+
+const obterRemessa = rota(async (req, res) => response.success(res, await remessas.obter(parseId(req.params.id), req.usuario)));
+
+const aceitarRemessa = rota(async (req, res) => {
+    const id = parseId(req.params.id);
+    parseCorpo(semCorpoSchema, req.body);
+    return response.success(res, await remessas.aceitar(id, req.usuario));
+});
+
+const recusarRemessa = rota(async (req, res) => {
+    const id = parseId(req.params.id);
+    const { motivo } = parseCorpo(motivoSchema, req.body);
+    return response.success(res, await remessas.recusar(id, motivo, req.usuario));
+});
+
+const cancelarRemessa = rota(async (req, res) => {
+    const id = parseId(req.params.id);
+    const { motivo } = parseCorpo(motivoSchema, req.body);
+    return response.success(res, await remessas.cancelar(id, motivo, req.usuario));
+});
+
+module.exports = {
+    criar, listar, obter, renovarConvite, cancelar, encerrar, consultarConvite, aceitarConvite,
+    criarRemessa, listarRemessas, obterRemessa, aceitarRemessa, recusarRemessa, cancelarRemessa
+};

@@ -15,7 +15,9 @@ const LIMITES = Object.freeze({
     // Convite: código de uso único, válido por poucos dias; quem perdeu pede um novo (renovar).
     CONVITE_VALIDADE_DIAS: 7,
     // Tentativas de consultar/aceitar convite por empresa e por hora (contra força bruta do código).
-    CONVITE_TENTATIVAS_POR_HORA: 20
+    CONVITE_TENTATIVAS_POR_HORA: 20,
+    // Itens por remessa (mesmo teto da transferência, que a remessa usa por baixo).
+    REMESSA_MAX_ITENS: 200
 });
 
 // Alfabeto sem caracteres ambíguos (0/O, 1/I/L). 10 caracteres de 31 símbolos ≈ 49,5 bits.
