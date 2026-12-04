@@ -91,6 +91,32 @@ Valores: `comissao_pct` 0 ≤ p < 100 (até 2 casas); `prazo_devolucao_dias` 0�
 | `POST /remessas/:id/recusar` | consignatária | `{ motivo }` |
 | `POST /remessas/:id/cancelar` | consignante | `{ motivo }` |
 
-## Próximas fatias
-3. **Eventos de venda** — venda, estorno e perda na consignatária geram eventos idempotentes, com baixa FIFO na consignante e a visão em tempo real.
-4. **Acerto** — fechamento periódico, conta a pagar na consignatária e conta a receber na consignante.
+## Fatia 3 — vendas, estornos e perdas em tempo real (migration `142`)
+
+Cada peça consignada que sai do estoque da consignatária vira um **evento**, gravado na mesma transação da saída, que
+baixa (ou devolve) o local consignado da consignante também na mesma transação: as duas visões andam juntas ou nada é gravado.
+
+| Evento | Quando | Devido |
+|---|---|---|
+| `venda` | venda no PDV ou na loja da consignatária | repasse × quantidade |
+| `estorno` | cancelamento da venda **dentro** do prazo de devolução do vínculo | −(repasse × quantidade) |
+| `perda` | qualquer outra saída: perda, avaria, brinde, ajuste ou conferência para menos | **referência cheia** × quantidade |
+
+- **FIFO por remessa:** o evento consome o item de remessa mais antigo ainda com peças e congela a referência e o repasse dele (cada peça tem o seu). Uma venda que atravessa duas remessas gera dois eventos.
+- **Fora do prazo** de devolução, o cancelamento da venda é **recusado** (409): o repasse das peças continua devido.
+- **Divergência:** se a consignante não tiver a peça no consignado, a operação da consignatária é recusada (409) e nada é gravado.
+- **Peça consignada não entra** por entrada avulsa, compra, recebimento ou ajuste para mais (409): só pela remessa.
+- **Local consignado de vínculo ativo:** na consignante, ninguém o movimenta à mão (movimentação avulsa, conferência com ajuste); só por remessa e por evento.
+- Preço praticado = preço unitário do item da venda (antes do desconto geral da venda). A consignante só o vê se o vínculo compartilha (`compartilha_preco_venda`).
+- Na consignante, a venda do parceiro **não** entra no faturamento nem no Dashboard: fica na visão de consignação; a conta a receber nasce no acerto (fatia 4).
+
+Função central: `estoqueRepository.criarMovimentacao` recebe `consignacao` ('venda', 'estorno_venda', 'remessa', 'interno', 'evento') de cada fluxo; sem ele, uma saída de peça consignada é perda e uma entrada é recusada.
+
+### Rotas (`/consignacao`, admin + funcionalidade `consignacao`)
+| Método e rota | Quem | Resposta |
+|---|---|---|
+| `GET /eventos?vinculo_id=&tipo=&page=&pageSize=` | as duas | eventos com peça, quantidade, referência, repasse, preço praticado, devido e `acertado`; a consignatária vê também o nº da venda |
+| `GET /vinculos/:id/resumo` | as duas | `pecas_com_parceiro`, `valor_repasse_com_parceiro`, `pecas_vendidas`, `pecas_perdidas`, `devido_em_aberto` |
+
+## Próxima fatia
+4. **Acerto** — fechamento periódico dos eventos em aberto, conta a pagar na consignatária e conta a receber na consignante.

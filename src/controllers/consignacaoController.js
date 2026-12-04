@@ -1,10 +1,11 @@
 const service = require('../services/consignacaoVinculosService');
 const remessas = require('../services/consignacaoRemessasService');
+const eventos = require('../services/consignacaoEventosService');
 const response = require('../utils/response');
 const AppError = require('../errors/AppError');
 const {
     criarVinculoSchema, consultarConviteSchema, aceitarConviteSchema, motivoSchema, semCorpoSchema, listarVinculosSchema,
-    criarRemessaSchema, listarRemessasSchema
+    criarRemessaSchema, listarRemessasSchema, listarEventosSchema
 } = require('../validations/consignacaoValidation');
 
 function parseId(valor) {
@@ -107,7 +108,15 @@ const cancelarRemessa = rota(async (req, res) => {
     return response.success(res, await remessas.cancelar(id, motivo, req.usuario));
 });
 
+const listarEventos = rota(async (req, res) => {
+    const filtros = parseCorpo(listarEventosSchema, { tipo: req.query.tipo, vinculo_id: req.query.vinculo_id });
+    return response.success(res, await eventos.listar({ ...filtros, ...paginacao(req.query) }, req.usuario));
+});
+
+const resumoVinculo = rota(async (req, res) => response.success(res, await eventos.resumo(parseId(req.params.id), req.usuario)));
+
 module.exports = {
     criar, listar, obter, renovarConvite, cancelar, encerrar, consultarConvite, aceitarConvite,
-    criarRemessa, listarRemessas, obterRemessa, aceitarRemessa, recusarRemessa, cancelarRemessa
+    criarRemessa, listarRemessas, obterRemessa, aceitarRemessa, recusarRemessa, cancelarRemessa,
+    listarEventos, resumoVinculo
 };

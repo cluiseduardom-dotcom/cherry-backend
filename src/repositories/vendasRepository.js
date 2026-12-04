@@ -1,5 +1,6 @@
 const db = require('../config/db');
 const estoqueRepository = require('./estoqueRepository');
+const consignacaoEventosRepository = require('./consignacaoEventosRepository');
 const unidadesRastreadasRepository = require('./unidadesRastreadasRepository');
 const { normalizarIdentificador } = require('../utils/identificadorUnidade');
 const vendaConsumosRepository = require('./vendaConsumosRepository');
@@ -323,7 +324,9 @@ async function criar({ cliente_id, canal_id, usuario_id, empresa_id, itens, paga
                 usuario_id,
                 empresa_id,
                 local_id: local.id,
-                rastreio: { identificadores: item.identificadores, destinoSaida: 'vendida', referencia: `venda:${venda.id}` }
+                rastreio: { identificadores: item.identificadores, destinoSaida: 'vendida', referencia: `venda:${venda.id}` },
+                // Peça consignada: o evento de venda é gravado logo abaixo, com o item da venda (não vira perda).
+                consignacao: 'venda'
             }, client);
 
             if (resultado.erro === 'ESTOQUE_INSUFICIENTE') {
@@ -414,6 +417,9 @@ async function criar({ cliente_id, canal_id, usuario_id, empresa_id, itens, paga
              VALUES ${placeholders} RETURNING *`,
             valores.flat()
         );
+
+        // Peças consignadas de outra empresa (migration 142): evento de venda e baixa na dona das peças, nesta transação.
+        await consignacaoEventosRepository.registrarVendas(client, { empresa_id, venda_id: venda.id, itens: itensRows });
 
         // Produto rastreado: liga cada IMEI/série vendido ao item da venda (é por aqui que o cancelamento sabe quais voltam).
         // RETURNING * devolve as linhas na ordem do INSERT, a mesma de itensProcessados.
@@ -747,6 +753,10 @@ async function cancelar(id, usuario_id, empresa_id, opcoes) {
             throw new AppError('Esta venda exige autorização', 403);
         }
 
+        // Peças consignadas: dentro do prazo de devolução do vínculo estorna os eventos (devolve nas duas pontas);
+        // fora do prazo recusa o cancelamento inteiro, antes de qualquer escrita (o repasse continua devido).
+        await consignacaoEventosRepository.estornarVenda(client, { empresa_id, venda_id: id, dias });
+
         // Checa a conta a receber vinculada antes de mexer em qualquer coisa:
         // se já estiver recebida, bloqueia o cancelamento da venda inteira
         // (o dinheiro já entrou, não faz sentido desfazer a venda por trás
@@ -844,6 +854,7 @@ async function cancelar(id, usuario_id, empresa_id, opcoes) {
                     empresa_id,
                     // Volta ao local de onde saiu (Maleta ou Central), não a um local qualquer.
                     local_id: item.local_id,
+                    consignacao: 'estorno_venda',
                     rastreio: identificadoresDoItem.length
                         ? { identificadores: identificadoresDoItem, reativar: true, referencia: `venda:${id}` }
                         : undefined

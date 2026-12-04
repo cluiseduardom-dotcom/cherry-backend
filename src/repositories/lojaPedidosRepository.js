@@ -129,7 +129,7 @@ async function lerDadosDeVenda(client, empresa_id, produtoIds) {
 
 // Move a peça entre o Central e a Reserva. Duas movimentações comuns no livro; o total do produto não muda.
 async function mover(client, { empresa_id, produto_id, quantidade, de, para, motivo }) {
-    const base = { produto_id, quantidade, usuario_id: null, empresa_id, motivo, permitirReserva: true };
+    const base = { produto_id, quantidade, usuario_id: null, empresa_id, motivo, permitirReserva: true, consignacao: 'interno' };
 
     const saida = await estoqueRepository.criarMovimentacao({ ...base, tipo: 'saida', local_id: de }, client);
     if (saida.erro) throw recusar('Estoque insuficiente para reservar o pedido', 409, 'ESTOQUE_INSUFICIENTE');

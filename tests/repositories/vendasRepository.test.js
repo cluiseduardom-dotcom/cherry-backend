@@ -9,6 +9,7 @@ jest.mock('../../src/repositories/pagamentosVendaRepository');
 jest.mock('../../src/repositories/parcelasPagamentoRepository');
 jest.mock('../../src/repositories/cancelamentosRepository');
 jest.mock('../../src/repositories/shared/transacoes');
+jest.mock('../../src/repositories/consignacaoEventosRepository');
 
 const db = require('../../src/config/db');
 const estoqueRepository = require('../../src/repositories/estoqueRepository');
@@ -451,11 +452,11 @@ describe('cancelar', () => {
     expect(executarComLock).toHaveBeenCalledWith('vendas', { coluna: 'id', valor: 1 }, 5, undefined, expect.any(Function));
     expect(resultado.status).toBe('cancelada');
     expect(estoqueRepository.criarMovimentacao).toHaveBeenCalledWith(
-      { produto_id: 1, tipo: 'entrada', quantidade: 3, motivo: 'cancelamento_venda', usuario_id: 9, empresa_id: 5, local_id: 7 },
+      { produto_id: 1, tipo: 'entrada', quantidade: 3, motivo: 'cancelamento_venda', usuario_id: 9, empresa_id: 5, local_id: 7, consignacao: 'estorno_venda' },
       client
     );
     expect(estoqueRepository.criarMovimentacao).toHaveBeenCalledWith(
-      { produto_id: 2, tipo: 'entrada', quantidade: 1, motivo: 'cancelamento_venda', usuario_id: 9, empresa_id: 5, local_id: 7 },
+      { produto_id: 2, tipo: 'entrada', quantidade: 1, motivo: 'cancelamento_venda', usuario_id: 9, empresa_id: 5, local_id: 7, consignacao: 'estorno_venda' },
       client
     );
   });
@@ -475,11 +476,11 @@ describe('cancelar', () => {
     expect(resultado.status).toBe('cancelada');
     expect(estoqueRepository.criarMovimentacao).toHaveBeenCalledTimes(2);
     expect(estoqueRepository.criarMovimentacao).toHaveBeenCalledWith(
-      { produto_id: 1, tipo: 'entrada', quantidade: 2, motivo: 'cancelamento_venda', usuario_id: 9, empresa_id: 5, local_id: 7 },
+      { produto_id: 1, tipo: 'entrada', quantidade: 2, motivo: 'cancelamento_venda', usuario_id: 9, empresa_id: 5, local_id: 7, consignacao: 'estorno_venda' },
       client
     );
     expect(estoqueRepository.criarMovimentacao).toHaveBeenCalledWith(
-      { produto_id: 2, tipo: 'entrada', quantidade: 1, motivo: 'cancelamento_venda', usuario_id: 9, empresa_id: 5, local_id: 7 },
+      { produto_id: 2, tipo: 'entrada', quantidade: 1, motivo: 'cancelamento_venda', usuario_id: 9, empresa_id: 5, local_id: 7, consignacao: 'estorno_venda' },
       client
     );
   });

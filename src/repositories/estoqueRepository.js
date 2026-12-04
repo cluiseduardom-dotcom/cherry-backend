@@ -3,6 +3,8 @@ const AppError = require('../errors/AppError');
 const unidadesRepository = require('./unidadesRastreadasRepository');
 const { sqlDiaSP } = require('../utils/dataSaoPaulo');
 const { ORIGENS_ENTRADA } = require('../validations/entradasEstoqueValidation');
+// Carregado sob demanda: consignacaoEventosRepository também chama criarMovimentacao.
+const consignacaoEventos = () => require('./consignacaoEventosRepository');
 
 // Local Central da empresa. Criado sob demanda para empresas novas (a migration 058 já cobre
 // as existentes); ON CONFLICT DO NOTHING + SELECT é seguro com criações concorrentes.
@@ -137,7 +139,15 @@ async function aplicarRastreio(client, { tipo, produto_id, empresa_id, usuario_i
 // `permitirReserva`: o local tipo `reserva` (migration 096) só aceita movimentação de quem passa este sinal, que é
 // só o fluxo de pedidos da loja. Movimentação avulsa, transferência e PDV recebem LOCAL_NAO_ENCONTRADO: ninguém
 // mexe na Reserva "no braço", o que descasaria o saldo reservado dos pedidos.
-async function criarMovimentacao({ produto_id, tipo, quantidade, motivo, usuario_id, empresa_id, local_id, transferencia_id, origem, bloquearAjusteParaMais, exigirSemHistorico, permitirReserva, rastreio }, clienteExterno) {
+//
+// Consignação entre empresas (migrations 141/142). `consignacao` diz de qual fluxo vem a movimentação:
+//   'venda' (saída do PDV/loja; o evento é gravado pela venda), 'estorno_venda' (volta do cancelamento; idem),
+//   'remessa' (entrada do aceite da remessa), 'interno' (troca de local na mesma empresa, ex.: Reserva da loja),
+//   'evento' (perna da consignante gravada por um evento de consignação).
+// * Produto CONSIGNADO (de terceiro) sem fluxo informado e sem transferência: entrada ou ajuste para mais é recusado;
+//   saída ou ajuste para menos (perda, avaria, brinde, contagem) grava um evento de PERDA, devido pela referência cheia.
+// * Local consignado de um vínculo ATIVO (na consignante) só se movimenta por transferência de remessa ou por evento.
+async function criarMovimentacao({ produto_id, tipo, quantidade, motivo, usuario_id, empresa_id, local_id, transferencia_id, origem, bloquearAjusteParaMais, exigirSemHistorico, permitirReserva, rastreio, consignacao }, clienteExterno) {
     const client = clienteExterno || await db.connect();
     const gerenciaTransacao = !clienteExterno;
 
@@ -145,7 +155,7 @@ async function criarMovimentacao({ produto_id, tipo, quantidade, motivo, usuario
         if (gerenciaTransacao) await client.query('BEGIN');
 
         const { rows: produtoRows } = await client.query(
-            'SELECT id, estoque_atual, custo, rastreia_unidade FROM produtos WHERE id = $1 AND empresa_id = $2 FOR UPDATE',
+            'SELECT id, estoque_atual, custo, rastreia_unidade, origem FROM produtos WHERE id = $1 AND empresa_id = $2 FOR UPDATE',
             [produto_id, empresa_id]
         );
 
@@ -175,13 +185,17 @@ async function criarMovimentacao({ produto_id, tipo, quantidade, motivo, usuario
             localId = await garantirLocalCentral(client, empresa_id);
         } else {
             const { rows: localRows } = await client.query(
-                `SELECT id FROM locais_estoque WHERE id = $1 AND empresa_id = $2 AND ativo = true
+                `SELECT id, tipo FROM locais_estoque WHERE id = $1 AND empresa_id = $2 AND ativo = true
                    AND (tipo <> 'reserva' OR $3::boolean)`,
                 [localId, empresa_id, permitirReserva === true]
             );
             if (!localRows.length) {
                 if (gerenciaTransacao) await client.query('ROLLBACK');
                 return { erro: 'LOCAL_NAO_ENCONTRADO' };
+            }
+            if (localRows[0].tipo === 'consignado' && !transferencia_id && consignacao !== 'evento'
+                && await consignacaoEventos().localDeVinculoAtivo(client, empresa_id, localId)) {
+                throw new AppError('Este local é de uma consignação ativa: as peças entram e saem dele pela remessa e pelas vendas do parceiro', 409);
             }
         }
 
@@ -217,6 +231,12 @@ async function criarMovimentacao({ produto_id, tipo, quantidade, motivo, usuario
             return { erro: 'AJUSTE_PARA_MAIS_NAO_AUTORIZADO' };
         }
 
+        // Peça consignada (de terceiro) fora dos fluxos da consignação: só pode sair, e a saída vira perda.
+        const consignadoSemFluxo = produtoRows[0].origem === 'consignado' && !transferencia_id && !consignacao;
+        if (consignadoSemFluxo && novoSaldoLocal > saldoLocal) {
+            throw new AppError('Peça consignada só entra no estoque pela remessa da consignação', 409);
+        }
+
         const novoEstoque = estoqueAtual + (novoSaldoLocal - saldoLocal);
 
         await client.query(
@@ -231,6 +251,12 @@ async function criarMovimentacao({ produto_id, tipo, quantidade, motivo, usuario
              RETURNING *`,
             [produto_id, tipo, quantidade, novoEstoque, motivo ?? null, usuario_id, empresa_id, localId, novoSaldoLocal, transferencia_id ?? null, origem ?? null]
         );
+
+        if (consignadoSemFluxo && novoSaldoLocal < saldoLocal) {
+            await consignacaoEventos().registrarPerda(client, {
+                empresa_id, produto_id, quantidade: saldoLocal - novoSaldoLocal, movimentacao_id: rows[0].id
+            });
+        }
 
         if (rastreado) {
             await aplicarRastreio(client, {
