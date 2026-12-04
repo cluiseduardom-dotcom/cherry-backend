@@ -16,10 +16,10 @@ describe('migration 130 — tema visual emilly (demonstração)', () => {
         expect(EXECUTAVEL).toMatch(/DROP CONSTRAINT IF EXISTS empresas_tema_visual_chk/);
     });
 
-    test('a lista do CHECK é exatamente o conjunto fechado do código (inclui emilly)', () => {
+    test('a lista do CHECK é o conjunto fechado do código até a 130 (inclui emilly; vivaz veio na 140)', () => {
         const lista = EXECUTAVEL.match(/CHECK \(tema_visual IN \(([^)]*)\)\)/)[1].split(',').map((v) => v.trim().replace(/'/g, ''));
 
-        expect(lista).toEqual([...TEMAS_VISUAIS]);
+        expect(lista).toEqual(TEMAS_VISUAIS.filter((t) => t !== 'vivaz'));
         expect(lista).toContain('emilly');
     });
 });
