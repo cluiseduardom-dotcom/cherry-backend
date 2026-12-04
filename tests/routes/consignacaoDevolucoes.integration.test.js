@@ -255,3 +255,25 @@ describe('receber', () => {
         expect(enc.body.message).toContain('não acertadas');
     });
 });
+
+describe('relatórios de estoque do salão', () => {
+    test('peça consignada aparece nas unidades, mas não entra no valor de custo do salão', async () => {
+        await db.query(
+            `INSERT INTO produtos (empresa_id, nome, sku, custo, estoque_atual) VALUES ($1, $2, $3, 10, 4)`,
+            [S.empresaId, `Camiseta ${sufixo}`, `PROPRIO-${sufixo}`]
+        );
+        // As devoluções acima já esvaziaram o consignado: devolve 2 peças ao saldo para o relatório ter o que somar.
+        await db.query('UPDATE produtos SET estoque_atual = 2 WHERE id = $1 AND empresa_id = $2', [S.brinco, S.empresaId]);
+        const res = await get(S, '/relatorios/inventario');
+        expect(res.status).toBe(200);
+        const { totais, items } = res.body.data;
+        expect(totais.valor_custo).toBe(40);
+        expect(totais.unidades).toBe(6);
+
+        const consignados = items.filter((i) => i.consignado);
+        expect(consignados.length).toBeGreaterThan(0);
+        expect(consignados.every((i) => i.valor_custo === 0)).toBe(true);
+        expect(items.find((i) => i.nome.startsWith('Camiseta'))).toMatchObject({ valor_custo: 40 });
+        expect(items.find((i) => i.nome.startsWith('Camiseta'))).not.toHaveProperty('consignado');
+    });
+});

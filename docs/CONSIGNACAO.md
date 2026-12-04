@@ -169,3 +169,6 @@ Como na remessa, **quem envia cria e quem recebe aceita**. Devolução não é d
 | `GET /devolucoes?vinculo_id=&status=&page=&pageSize=` · `GET /devolucoes/:id` | as duas |
 | `POST /devolucoes/:id/receber` `{ destino_local_id? }` · `POST /devolucoes/:id/recusar` `{ motivo }` | consignante |
 | `POST /devolucoes/:id/cancelar` `{ motivo }` | consignatária |
+
+## Valor de estoque
+Peça consignada (`produtos.origem = 'consignado'`) **não é patrimônio de quem a vende**: nos relatórios de estoque (`/relatorios/inventario`, `sem_venda` de `/relatorios/produtos`) ela continua nas unidades e nas listas (com `consignado: true`), mas o valor de custo dela é 0 nos itens e nos totais. O repasse devido ao parceiro é dívida tratada no acerto. Na consignante nada muda: as peças no local consignado seguem sendo estoque dela.
