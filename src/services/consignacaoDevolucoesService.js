@@ -91,4 +91,10 @@ async function cancelar(id, motivo, usuario) {
     return obter(id, usuario);
 }
 
-module.exports = { criar, obter, listar, receber, recusar, cancelar };
+async function pecas(vinculo_id, usuario) {
+    const rows = await repo.pecasDaConsignataria(usuario.empresa_id, vinculo_id);
+    if (!rows) throw new AppError('Vínculo não encontrado', 404);
+    return rows;
+}
+
+module.exports = { criar, obter, listar, receber, recusar, cancelar, pecas };

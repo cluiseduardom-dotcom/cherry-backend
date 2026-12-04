@@ -227,4 +227,21 @@ async function cancelar({ empresa_id, id, usuario_id, motivo }) {
     });
 }
 
-module.exports = { criar, obter, listar, receber, recusar, cancelar };
+// Peças deste vínculo no estoque da consignatária, com o saldo na Central (origem padrão da devolução).
+async function pecasDaConsignataria(empresa_id, vinculo_id) {
+    const { rows: [v] } = await db.query('SELECT id FROM vinculos_consignacao WHERE id = $1 AND empresa_consignataria_id = $2', [vinculo_id, empresa_id]);
+    if (!v) return null;
+    const { rows } = await db.query(
+        `SELECT p.id AS produto_id, p.nome, p.sku, p.estoque_atual,
+                COALESCE((SELECT el.saldo FROM estoque_locais el JOIN locais_estoque l ON l.id = el.local_id AND l.empresa_id = el.empresa_id
+                          WHERE el.produto_id = p.id AND el.empresa_id = p.empresa_id AND l.tipo = 'central' AND l.ativo = true
+                          ORDER BY l.id LIMIT 1), 0) AS saldo_central
+         FROM produtos p
+         WHERE p.empresa_id = $1 AND p.origem = 'consignado' AND p.consignacao_vinculo_id = $2 AND p.estoque_atual > 0
+         ORDER BY p.nome, p.id`,
+        [empresa_id, vinculo_id]
+    );
+    return rows;
+}
+
+module.exports = { criar, obter, listar, receber, recusar, cancelar, pecasDaConsignataria };

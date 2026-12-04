@@ -165,6 +165,7 @@ Como na remessa, **quem envia cria e quem recebe aceita**. Devolução não é d
 | Método e rota | Quem |
 |---|---|
 | `POST /vinculos/:id/devolucoes` `{ itens: [{ produto_id, quantidade }], origem_local_id?, observacao? }` | consignatária (`produto_id` = o produto consignado dela) |
+| `GET /vinculos/:id/pecas` (peças deste vínculo com saldo, para montar a devolução) | consignatária |
 | `GET /devolucoes?vinculo_id=&status=&page=&pageSize=` · `GET /devolucoes/:id` | as duas |
 | `POST /devolucoes/:id/receber` `{ destino_local_id? }` · `POST /devolucoes/:id/recusar` `{ motivo }` | consignante |
 | `POST /devolucoes/:id/cancelar` `{ motivo }` | consignatária |

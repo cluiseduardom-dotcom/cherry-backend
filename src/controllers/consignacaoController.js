@@ -161,6 +161,8 @@ const criarDevolucao = rota(async (req, res) => {
     return response.success(res, await devolucoes.criar(vinculoId, dados, req.usuario), 201);
 });
 
+const pecasParaDevolver = rota(async (req, res) => response.success(res, await devolucoes.pecas(parseId(req.params.id), req.usuario)));
+
 const listarDevolucoes = rota(async (req, res) => {
     const filtros = parseCorpo(listarDevolucoesSchema, { status: req.query.status, vinculo_id: req.query.vinculo_id });
     return response.success(res, await devolucoes.listar({ ...filtros, ...paginacao(req.query) }, req.usuario));
@@ -191,5 +193,5 @@ module.exports = {
     criarRemessa, listarRemessas, obterRemessa, aceitarRemessa, recusarRemessa, cancelarRemessa,
     listarEventos, resumoVinculo,
     fecharAcerto, listarAcertos, obterAcerto, confirmarAcerto, contestarAcerto, cancelarAcerto, receberAcerto,
-    criarDevolucao, listarDevolucoes, obterDevolucao, receberDevolucao, recusarDevolucao, cancelarDevolucao
+    criarDevolucao, pecasParaDevolver, listarDevolucoes, obterDevolucao, receberDevolucao, recusarDevolucao, cancelarDevolucao
 };

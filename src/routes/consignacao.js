@@ -36,6 +36,7 @@ router.post('/acertos/:id/cancelar', controller.cancelarAcerto);
 router.post('/acertos/:id/receber', controller.receberAcerto);
 
 // Devolução de peças não vendidas: a consignatária cria e cancela; a consignante recebe ou recusa.
+router.get('/vinculos/:id/pecas', controller.pecasParaDevolver);
 router.post('/vinculos/:id/devolucoes', controller.criarDevolucao);
 router.get('/devolucoes', controller.listarDevolucoes);
 router.get('/devolucoes/:id', controller.obterDevolucao);

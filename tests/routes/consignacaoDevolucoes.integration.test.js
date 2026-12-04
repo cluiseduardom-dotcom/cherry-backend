@@ -130,6 +130,15 @@ afterAll(async () => {
 });
 
 describe('criar a devolução (consignatária)', () => {
+    test('o salão lista as peças desta consignação com saldo; a Cherry e terceiros não', async () => {
+        const res = await get(S, `/consignacao/vinculos/${C.vinculoId}/pecas`);
+        expect(res.status).toBe(200);
+        expect(res.body.data.map((p) => [p.nome.split(' ')[0], p.saldo_central])).toEqual([['Brinco', 3], ['Colar', 1]]);
+        expect(JSON.stringify(res.body.data)).not.toContain('custo');
+        expect((await get(C, `/consignacao/vinculos/${C.vinculoId}/pecas`)).status).toBe(404);
+        expect((await get(X, `/consignacao/vinculos/${C.vinculoId}/pecas`)).status).toBe(404);
+    });
+
     test('só a consignatária do vínculo devolve, só peças dela nesta consignação e com saldo', async () => {
         expect((await post(C, `/consignacao/vinculos/${C.vinculoId}/devolucoes`, { itens: [{ produto_id: C.brinco, quantidade: 1 }] })).status).toBe(404);
         expect((await post(X, `/consignacao/vinculos/${C.vinculoId}/devolucoes`, { itens: [{ produto_id: S.brinco, quantidade: 1 }] })).status).toBe(404);
