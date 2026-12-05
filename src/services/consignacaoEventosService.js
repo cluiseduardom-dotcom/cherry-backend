@@ -54,7 +54,10 @@ async function resumo(vinculo_id, usuario) {
         pecas_em_devolucao: r.em_devolucao,
         devido_em_aberto: reais(r.devido_em_aberto),
         devido_em_acerto: reais(r.devido_em_acerto),
-        devido_total: reais(r.devido_total)
+        devido_total: reais(r.devido_total),
+        acertos_pendentes: r.acertos_pendentes,
+        acertos_a_receber: r.acertos_a_receber,
+        pecas_paradas: r.pecas_paradas
     };
 }
 
