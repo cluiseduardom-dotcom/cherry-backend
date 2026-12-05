@@ -1,6 +1,6 @@
 const db = require('../config/db');
 const AppError = require('../errors/AppError');
-const { executarComLock } = require('./shared/transacoes');
+const { executarComLock, executarComLockPorteira } = require('./shared/transacoes');
 const contasPagarRepository = require('./contasPagarRepository');
 const { sqlDiaSP, dataDoBanco } = require('../utils/dataSaoPaulo');
 
@@ -38,7 +38,7 @@ async function somaAbertos(client, { empresa_id, vinculo_id, data_corte, ultimo_
 
 async function fechar({ empresa_id, usuario_id, vinculo_id, data_corte, data_vencimento, observacao }) {
     try {
-        return await executarComLock('vinculos_consignacao', { coluna: 'id', valor: vinculo_id }, empresa_id, null, async (v, client) => {
+        return await executarComLockPorteira('vinculos_consignacao', { coluna: 'id', valor: vinculo_id }, empresa_id, async (v, client) => {
             if (!v) throw new AppError('Vínculo não encontrado', 404);
             if (!['ativo', 'encerrado'].includes(v.status)) throw new AppError('Este vínculo não tem acerto a fazer', 409);
 

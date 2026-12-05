@@ -8,11 +8,19 @@ const AppError = require('../../errors/AppError');
 // escrever, ou devolver algo sem escrever nada (no-op). Se a callback lança,
 // roda ROLLBACK; se resolve (mesmo devolvendo null), roda COMMIT.
 //
+// opcoes.modo: 'UPDATE' (padrão) ou 'NO KEY UPDATE'. O segundo ainda serializa quem trava a mesma linha, mas não
+// bloqueia quem só insere uma linha filha com FK para ela (KEY SHARE). Use quando a linha é só "porteira" de um fluxo
+// que depois trava outras tabelas: com FOR UPDATE, um INSERT filho concorrente que já segura o outro lock gera deadlock.
+//
 // clienteExterno permite participar da transação de quem chama (mesmo
 // espírito de estoqueRepository.criarMovimentacao e
 // contasReceberRepository.criar): quando informado, pula
 // BEGIN/COMMIT/ROLLBACK/release — quem abriu a transação é quem fecha.
-async function executarComLock(tabela, { coluna, valor }, empresa_id, clienteExterno, callback) {
+const MODOS_LOCK = { 'UPDATE': 'FOR UPDATE', 'NO KEY UPDATE': 'FOR NO KEY UPDATE' };
+
+async function executarComLock(tabela, { coluna, valor }, empresa_id, clienteExterno, callback, opcoes = {}) {
+    const clausulaLock = MODOS_LOCK[opcoes.modo || 'UPDATE'];
+    if (!clausulaLock) throw new Error(`Modo de lock inválido: ${opcoes.modo}`);
     const client = clienteExterno || await db.connect();
     const gerenciaTransacao = !clienteExterno;
 
@@ -20,7 +28,7 @@ async function executarComLock(tabela, { coluna, valor }, empresa_id, clienteExt
         if (gerenciaTransacao) await client.query('BEGIN');
 
         const { rows } = await client.query(
-            `SELECT * FROM ${tabela} WHERE ${coluna} = $1 AND empresa_id = $2 FOR UPDATE`,
+            `SELECT * FROM ${tabela} WHERE ${coluna} = $1 AND empresa_id = $2 ${clausulaLock}`,
             [valor, empresa_id]
         );
 
@@ -37,6 +45,12 @@ async function executarComLock(tabela, { coluna, valor }, empresa_id, clienteExt
     } finally {
         if (gerenciaTransacao) client.release();
     }
+}
+
+// Porteira de fluxo: trava a linha em FOR NO KEY UPDATE (ver opcoes.modo acima). Sem cliente externo: abre e fecha a
+// própria transação.
+function executarComLockPorteira(tabela, chave, empresa_id, callback) {
+    return executarComLock(tabela, chave, empresa_id, null, callback, { modo: 'NO KEY UPDATE' });
 }
 
 // Wrapper fino sobre executarComLock pro caso uniforme: existe só se `id`
@@ -64,6 +78,7 @@ async function transicionarStatus(tabela, id, empresa_id, { statusEsperado, mens
 }
 
 module.exports = {
+    executarComLockPorteira,
     executarComLock,
     transicionarStatus
 };

@@ -1,7 +1,7 @@
 jest.mock('../../../src/config/db');
 
 const db = require('../../../src/config/db');
-const { executarComLock, transicionarStatus } = require('../../../src/repositories/shared/transacoes');
+const { executarComLock, executarComLockPorteira, transicionarStatus } = require('../../../src/repositories/shared/transacoes');
 
 function makeFakeClient({ linha } = {}) {
     const client = {
@@ -14,7 +14,7 @@ function makeFakeClient({ linha } = {}) {
             return Promise.resolve({});
         }
 
-        if (sql.includes('FOR UPDATE')) {
+        if (/FOR (NO KEY )?UPDATE/.test(sql)) {
             return Promise.resolve({ rows: linha === undefined ? [] : [linha] });
         }
 
@@ -26,6 +26,29 @@ function makeFakeClient({ linha } = {}) {
 
 beforeEach(() => {
     jest.clearAllMocks();
+});
+
+describe('executarComLockPorteira', () => {
+    test('trava em FOR NO KEY UPDATE (não bloqueia INSERT de linha filha) e participa da própria transação', async () => {
+        const fakeClient = makeFakeClient({ linha: { id: 3 } });
+        db.connect = jest.fn().mockResolvedValue(fakeClient);
+
+        const resultado = await executarComLockPorteira('vinculos_consignacao', { coluna: 'id', valor: 3 }, 9, async (linha) => linha.id);
+
+        expect(resultado).toBe(3);
+        expect(fakeClient.query).toHaveBeenCalledWith(
+            expect.stringContaining('SELECT * FROM vinculos_consignacao WHERE id = $1 AND empresa_id = $2 FOR NO KEY UPDATE'),
+            [3, 9]
+        );
+        expect(fakeClient.query).toHaveBeenCalledWith('COMMIT');
+        expect(fakeClient.release).toHaveBeenCalledTimes(1);
+    });
+
+    test('rejeita modo de lock desconhecido antes de abrir conexão', async () => {
+        db.connect = jest.fn();
+        await expect(executarComLock('contas_pagar', { coluna: 'id', valor: 1 }, 9, null, jest.fn(), { modo: 'SHARE; DROP TABLE x' })).rejects.toThrow('Modo de lock inválido');
+        expect(db.connect).not.toHaveBeenCalled();
+    });
 });
 
 describe('executarComLock', () => {
