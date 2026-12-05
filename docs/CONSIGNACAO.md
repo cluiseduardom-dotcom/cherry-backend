@@ -202,3 +202,13 @@ Peça consignada (`produtos.origem = 'consignado'`) **não é patrimônio de que
   Não entra mais em margem nem em repasse.
 - Cancelamento dentro do prazo estorna os eventos; o custo congelado do item não muda (histórico). Vendas anteriores a esta
   mudança ficam como estavam (sem recálculo retroativo).
+
+## Idempotência (header `Idempotency-Key`)
+
+- `POST /consignacao/vinculos/:id/remessas`, `/devolucoes` e `/acertos` aceitam `Idempotency-Key` (8 a 80 caracteres
+  `A-Za-z0-9_-`, o mesmo formato do caixa). Sem o header o comportamento é o de sempre.
+- Mesma chave + mesmo conteúdo: devolve o mesmo recurso (201) sem repetir efeito; simultâneas se serializam e só uma cria.
+  Mesma chave + conteúdo diferente: 422. Operação que falhou não consome a chave (rollback junto).
+- Tabela `idempotency_keys` (migration 021), única por empresa + chave + endpoint; o endpoint inclui o id do vínculo.
+  Ações de transição (aceitar, confirmar, receber, recusar, cancelar) já são idempotentes pelo status e pelo lock.
+- O frontend deve gerar uma chave por tentativa de envio do formulário e reaproveitá-la em retry/duplo clique.

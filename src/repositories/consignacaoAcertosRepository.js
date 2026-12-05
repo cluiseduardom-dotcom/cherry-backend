@@ -1,6 +1,7 @@
 const db = require('../config/db');
 const AppError = require('../errors/AppError');
 const { executarComLock, executarComLockPorteira } = require('./shared/transacoes');
+const idempotencia = require('./shared/idempotencia');
 const contasPagarRepository = require('./contasPagarRepository');
 const { sqlDiaSP, dataDoBanco } = require('../utils/dataSaoPaulo');
 
@@ -36,10 +37,12 @@ async function somaAbertos(client, { empresa_id, vinculo_id, data_corte, ultimo_
     return { ids: rows.map((r) => r.id), quantidade: rows.length, total: centavos / 100, ultimo: rows.length ? rows[rows.length - 1].id : null };
 }
 
-async function fechar({ empresa_id, usuario_id, vinculo_id, data_corte, data_vencimento, observacao }) {
+async function fechar({ empresa_id, usuario_id, vinculo_id, data_corte, data_vencimento, observacao, idempotencia: idem }) {
     try {
         return await executarComLockPorteira('vinculos_consignacao', { coluna: 'id', valor: vinculo_id }, empresa_id, async (v, client) => {
             if (!v) throw new AppError('Vínculo não encontrado', 404);
+            const reserva = await idempotencia.reservar(client, { empresa_id, usuario_id, ...idem, endpoint: `POST /consignacao/vinculos/${vinculo_id}/acertos` });
+            if (reserva?.repetida) return reserva.recurso_id;
             if (!['ativo', 'encerrado'].includes(v.status)) throw new AppError('Este vínculo não tem acerto a fazer', 409);
 
             const abertos = await somaAbertos(client, { empresa_id, vinculo_id, data_corte });
@@ -56,6 +59,7 @@ async function fechar({ empresa_id, usuario_id, vinculo_id, data_corte, data_ven
                 [empresa_id, vinculo_id, v.empresa_consignataria_id, data_corte, data_vencimento, abertos.ultimo,
                     abertos.quantidade, abertos.total, observacao || null, usuario_id]
             );
+            await idempotencia.registrar(client, reserva, a.id);
             return a.id;
         });
     } catch (erro) {

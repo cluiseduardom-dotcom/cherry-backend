@@ -57,10 +57,11 @@ async function obter(id, usuario) {
     return apresentar(d, usuario.empresa_id);
 }
 
-async function criar(vinculo_id, dados, usuario) {
+async function criar(vinculo_id, dados, usuario, chave_idempotencia = null) {
     const id = await repo.criar({
         empresa_id: usuario.empresa_id, usuario_id: usuario.id, vinculo_id,
-        origem_local_id: dados.origem_local_id, itens: dados.itens, observacao: dados.observacao
+        origem_local_id: dados.origem_local_id, itens: dados.itens, observacao: dados.observacao,
+        idempotencia: { chave: chave_idempotencia, corpo: dados }
     });
     return obter(id, usuario);
 }

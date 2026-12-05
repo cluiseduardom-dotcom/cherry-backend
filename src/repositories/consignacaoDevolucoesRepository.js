@@ -1,6 +1,7 @@
 const db = require('../config/db');
 const AppError = require('../errors/AppError');
 const { executarComLock, executarComLockPorteira } = require('./shared/transacoes');
+const idempotencia = require('./shared/idempotencia');
 const estoqueRepository = require('./estoqueRepository');
 const { alocarFifo } = require('./consignacaoEventosRepository');
 
@@ -78,7 +79,7 @@ function erroDeEstoque(erro, nome) {
 }
 
 // Consignatária devolve: `itens` = [{ produto_id (produto consignado dela), quantidade }].
-async function criar({ empresa_id, usuario_id, vinculo_id, origem_local_id, itens, observacao }) {
+async function criar({ empresa_id, usuario_id, vinculo_id, origem_local_id, itens, observacao, idempotencia: idem }) {
     const { rows: [dono] } = await db.query(
         'SELECT empresa_id FROM vinculos_consignacao WHERE id = $1 AND empresa_consignataria_id = $2',
         [vinculo_id, empresa_id]
@@ -87,6 +88,8 @@ async function criar({ empresa_id, usuario_id, vinculo_id, origem_local_id, iten
 
     return executarComLockPorteira('vinculos_consignacao', { coluna: 'id', valor: vinculo_id }, dono.empresa_id, async (v, client) => {
         if (!v || v.empresa_consignataria_id !== empresa_id) throw new AppError('Vínculo não encontrado', 404);
+        const reserva = await idempotencia.reservar(client, { empresa_id, usuario_id, ...idem, endpoint: `POST /consignacao/vinculos/${vinculo_id}/devolucoes` });
+        if (reserva?.repetida) return reserva.recurso_id;
         if (v.status !== 'ativo') throw new AppError('Este vínculo não está ativo', 409);
 
         const origem = origem_local_id ?? await centralDe(client, empresa_id);
@@ -124,6 +127,7 @@ async function criar({ empresa_id, usuario_id, vinculo_id, origem_local_id, iten
                 );
             }
         }
+        await idempotencia.registrar(client, reserva, d.id);
         return d.id;
     });
 }

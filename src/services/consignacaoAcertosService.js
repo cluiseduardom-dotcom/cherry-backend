@@ -58,14 +58,14 @@ async function obter(id, usuario) {
     return apresentar(a, usuario.empresa_id, eventos);
 }
 
-async function fechar(vinculo_id, dados, usuario) {
+async function fechar(vinculo_id, dados, usuario, chave_idempotencia = null) {
     const hoje = hojeSP();
     const data_corte = dados.data_corte ?? hoje;
     if (data_corte > hoje) throw new AppError('A data de corte não pode ser futura', 400);
     const data_vencimento = dados.data_vencimento ?? somarDias(data_corte, VENCIMENTO_PADRAO_DIAS);
     if (data_vencimento < data_corte) throw new AppError('O vencimento não pode ser antes da data de corte', 400);
 
-    const id = await repo.fechar({ empresa_id: usuario.empresa_id, usuario_id: usuario.id, vinculo_id, data_corte, data_vencimento, observacao: dados.observacao });
+    const id = await repo.fechar({ empresa_id: usuario.empresa_id, usuario_id: usuario.id, vinculo_id, data_corte, data_vencimento, observacao: dados.observacao, idempotencia: { chave: chave_idempotencia, corpo: dados } });
     return obter(id, usuario);
 }
 
