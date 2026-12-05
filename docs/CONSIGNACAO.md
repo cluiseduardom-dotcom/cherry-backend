@@ -192,3 +192,13 @@ Peça consignada (`produtos.origem = 'consignado'`) **não é patrimônio de que
 - **Conta a pagar do acerto**: só pode ser paga. `PUT`/`DELETE /contas-pagar/:id` devolvem 409. Se estiver errada, o caminho é
   a consignante cancelar o acerto antes da confirmação.
 - **Saída/ajuste para menos em peça consignada** (vira perda a pagar): só administrador. Estoquista segue com as peças próprias.
+
+## Custo do item vendido (margem do salão)
+
+- Venda de peça consignada: `itens_venda.custo_unitario` passa a ser o **repasse FIFO** — média ponderada (em centavos) do
+  `valor_repasse` dos itens de remessa que a venda consumiu — e não o `produtos.custo`. Assim, custo × quantidade do item
+  = soma dos repasses dos eventos `venda` daquela venda, e a margem do salão bate com o que ele deve à consignante.
+- `produtos.custo` do produto consignado segue sendo o repasse da última reposição: é só referência (preço sugerido, tela).
+  Não entra mais em margem nem em repasse.
+- Cancelamento dentro do prazo estorna os eventos; o custo congelado do item não muda (histórico). Vendas anteriores a esta
+  mudança ficam como estavam (sem recálculo retroativo).
