@@ -181,3 +181,14 @@ Peça consignada (`produtos.origem = 'consignado'`) **não é patrimônio de que
   as duas transações se cruzavam e o Postgres abortava uma delas (deadlock, HTTP 500).
 - Ordem dentro dos fluxos de estoque: produto do salão → item de remessa (FIFO) → produto da consignante.
 - Regressão: `tests/routes/consignacaoConcorrencia.integration.test.js`.
+
+## Integridade (migration 145 e travas de edição)
+
+- **Acerto**: trigger `acertos_consignacao_guarda`. Total, quantidade, corte, vencimento, último evento, partes e observação
+  nunca mudam; status só anda `pendente → confirmado|contestado|cancelado`, `contestado → cancelado`, `confirmado → recebido`;
+  a conta a pagar é preenchida uma vez; recebimento e resolução gravados não mudam; DELETE é barrado.
+- **Produto consignado no salão** (`origem = 'consignado'`): nome, código, unidade, custo (= repasse), situação e rastreio só
+  mudam por remessa/reposição da consignante; `PUT`/`DELETE /produtos/:id` devolvem 409. Preço, categoria e loja seguem do salão.
+- **Conta a pagar do acerto**: só pode ser paga. `PUT`/`DELETE /contas-pagar/:id` devolvem 409. Se estiver errada, o caminho é
+  a consignante cancelar o acerto antes da confirmação.
+- **Saída/ajuste para menos em peça consignada** (vira perda a pagar): só administrador. Estoquista segue com as peças próprias.

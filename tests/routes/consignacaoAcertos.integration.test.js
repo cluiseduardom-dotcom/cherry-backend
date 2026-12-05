@@ -205,14 +205,30 @@ describe('resposta do parceiro', () => {
     });
 });
 
+// O trigger da migration 145 barra qualquer mudança de total; o teste simula a adulteração pelo desvio de teste.
+async function alterarTotalDoAcerto(id, delta) {
+    const client = await db.connect();
+    try {
+        await client.query('BEGIN');
+        await client.query(`SET LOCAL vertumno.limpeza_teste = 'on'`);
+        await client.query('UPDATE acertos_consignacao SET total = total + $2 WHERE id = $1', [id, delta]);
+        await client.query('COMMIT');
+    } catch (erro) {
+        await client.query('ROLLBACK');
+        throw erro;
+    } finally {
+        client.release();
+    }
+}
+
 describe('confirmação e recebimento', () => {
     test('se o acerto não bate mais com os eventos, a confirmação é recusada e nada muda', async () => {
-        await db.query('UPDATE acertos_consignacao SET total = total + 1 WHERE id = $1', [C.acerto2]);
+        await alterarTotalDoAcerto(C.acerto2, 1);
         const res = await post(S, `/consignacao/acertos/${C.acerto2}/confirmar`);
         expect(res.status).toBe(409);
         expect(res.body.message).toContain('mudaram');
         expect(await abertos()).toBe(3);
-        await db.query('UPDATE acertos_consignacao SET total = total - 1 WHERE id = $1', [C.acerto2]);
+        await alterarTotalDoAcerto(C.acerto2, -1);
     });
 
     test('salão confirma: eventos marcados e conta a pagar criada no salão', async () => {

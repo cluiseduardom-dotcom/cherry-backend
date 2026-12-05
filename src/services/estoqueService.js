@@ -35,6 +35,12 @@ async function registrarMovimentacao(produto_id, { tipo, quantidade, motivo_codi
         throw new AppError('Produto inativo não pode receber movimentações de estoque', 400);
     }
 
+    // Saída ou ajuste para menos em peça consignada vira perda: dívida de repasse integral com a consignante.
+    // Por isso só o administrador mexe no saldo dela à mão; o Estoquista continua com as demais peças.
+    if (produto.origem === 'consignado' && tipo !== 'entrada' && usuario?.role !== 'admin') {
+        throw new AppError('Peça consignada: só o administrador registra saída ou ajuste, porque vira perda a pagar à consignante', 403);
+    }
+
     const resultado = await estoqueRepository.criarMovimentacao({
         produto_id,
         tipo,
