@@ -31,6 +31,7 @@ function apresentar(d, empresa_id) {
         saida.itens = d.itens.map((i) => ({
             nome: i.nome,
             quantidade: i.quantidade,
+            quantidade_recebida: i.quantidade_recebida,
             preco_referencia: i.preco_referencia,
             valor_repasse: i.valor_repasse,
             subtotal_referencia: reais(centavos(i.preco_referencia) * i.quantidade),
@@ -38,6 +39,7 @@ function apresentar(d, empresa_id) {
         }));
         saida.totais = {
             pecas: saida.itens.reduce((s, i) => s + i.quantidade, 0),
+            pecas_recebidas: d.status === 'recebida' ? saida.itens.reduce((s, i) => s + (i.quantidade_recebida ?? 0), 0) : null,
             total_referencia: reais(saida.itens.reduce((s, i) => s + centavos(i.subtotal_referencia), 0)),
             total_repasse: reais(d.itens.reduce((s, i) => s + centavos(i.valor_repasse) * i.quantidade, 0))
         };
@@ -78,7 +80,7 @@ async function listar({ vinculo_id, status, page, pageSize }, usuario) {
 }
 
 async function receber(id, dados, usuario) {
-    await repo.receber({ empresa_id: usuario.empresa_id, id, usuario_id: usuario.id, destino_local_id: dados.destino_local_id });
+    await repo.receber({ empresa_id: usuario.empresa_id, id, usuario_id: usuario.id, destino_local_id: dados.destino_local_id, itens: dados.itens, motivo: dados.motivo });
     return obter(id, usuario);
 }
 

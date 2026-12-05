@@ -28,7 +28,7 @@ const PARTE = '(d.empresa_id = $1 OR d.empresa_consignataria_id = $1)';
 async function itensDe(client, empresa_id, devolucao_id) {
     const { rows } = await client.query(
         `SELECT i.id, i.remessa_item_id, i.produto_id, i.produto_consignatario_id, i.empresa_consignataria_id, i.quantidade,
-                i.preco_referencia::float8 AS preco_referencia, i.valor_repasse::float8 AS valor_repasse, p.nome
+                i.quantidade_recebida, i.preco_referencia::float8 AS preco_referencia, i.valor_repasse::float8 AS valor_repasse, p.nome
          FROM devolucao_consignacao_itens i
          JOIN produtos p ON p.id = i.produto_consignatario_id AND p.empresa_id = i.empresa_consignataria_id
          WHERE i.empresa_id = $1 AND i.devolucao_id = $2
@@ -92,7 +92,16 @@ async function criar({ empresa_id, usuario_id, vinculo_id, origem_local_id, iten
         if (reserva?.repetida) return reserva.recurso_id;
         if (v.status !== 'ativo') throw new AppError('Este vínculo não está ativo', 409);
 
-        const origem = origem_local_id ?? await centralDe(client, empresa_id);
+        let origem = origem_local_id;
+        if (origem == null) {
+            origem = await centralDe(client, empresa_id);
+        } else {
+            const { rows } = await client.query(
+                'SELECT 1 FROM locais_estoque WHERE id = $1 AND empresa_id = $2 AND ativo = true AND tipo = ANY($3::text[])',
+                [origem, empresa_id, DESTINOS_PERMITIDOS]
+            );
+            if (!rows.length) throw new AppError('Escolha um local de origem ativo (Central ou maleta)', 400);
+        }
         const { rows: [d] } = await client.query(
             `INSERT INTO devolucoes_consignacao (empresa_id, vinculo_id, empresa_consignataria_id, origem_local_id, observacao, criado_por)
              VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
@@ -151,12 +160,15 @@ async function resolver(client, d, { status, usuario_id, empresa_id, motivo, des
     );
 }
 
-// Recusa ou cancelamento: as peças voltam ao local de onde saíram na consignatária e aos itens de remessa de origem.
+// Recusa, cancelamento ou parte não recebida: as peças voltam ao local de onde saíram na consignatária e aos itens de
+// remessa de origem. `quantidades` (item da devolução → peças a devolver) limita o retorno a uma parte; sem ele, tudo volta.
 // `usuarioConsignataria` só quando quem desfaz é a própria consignatária: usuário da consignante não vai para a trilha dela.
-async function devolverAoParceiro(client, d, usuarioConsignataria) {
-    const itens = await itensDe(client, d.empresa_id, d.id);
+async function devolverAoParceiro(client, d, usuarioConsignataria, quantidades = null) {
+    const itens = (await itensDe(client, d.empresa_id, d.id))
+        .map((i) => ({ ...i, aDevolver: quantidades ? (quantidades.get(i.id) ?? 0) : i.quantidade }))
+        .filter((i) => i.aDevolver > 0);
     const porProduto = new Map();
-    for (const i of itens) porProduto.set(i.produto_consignatario_id, (porProduto.get(i.produto_consignatario_id) ?? 0) + i.quantidade);
+    for (const i of itens) porProduto.set(i.produto_consignatario_id, (porProduto.get(i.produto_consignatario_id) ?? 0) + i.aDevolver);
 
     for (const [produto_id, quantidade] of [...porProduto].sort((a, b) => a[0] - b[0])) {
         const mov = await estoqueRepository.criarMovimentacao({
@@ -170,13 +182,29 @@ async function devolverAoParceiro(client, d, usuarioConsignataria) {
         await client.query('SELECT 1 FROM remessa_consignacao_itens WHERE id = $1 AND empresa_id = $2 FOR UPDATE', [i.remessa_item_id, d.empresa_id]);
         await client.query(
             'UPDATE remessa_consignacao_itens SET quantidade_baixada = quantidade_baixada - $3 WHERE id = $1 AND empresa_id = $2',
-            [i.remessa_item_id, d.empresa_id, i.quantidade]
+            [i.remessa_item_id, d.empresa_id, i.aDevolver]
         );
     }
 }
 
+// Quanto cada linha da devolução recebeu, dado quanto da consignante recebeu por produto: as linhas mais antigas (FIFO)
+// ficam com o recebido; o que sobra é o que volta ao parceiro. `recebidas`: produto_id da consignante → quantidade.
+function distribuirRecebido(itens, recebidas) {
+    const restante = new Map(recebidas);
+    const porLinha = new Map();
+    for (const i of [...itens].sort((a, b) => a.remessa_item_id - b.remessa_item_id)) {
+        const disponivel = restante.get(i.produto_id) ?? 0;
+        const recebida = Math.min(disponivel, i.quantidade);
+        restante.set(i.produto_id, disponivel - recebida);
+        porLinha.set(i.id, recebida);
+    }
+    return porLinha;
+}
+
 // Consignante recebe as peças no local escolhido (padrão: Central).
-async function receber({ empresa_id, id, usuario_id, destino_local_id }) {
+// `itens` (opcional): o que a consignante de fato recebeu, por peça dela (produto_id → quantidade, 0..devolvida). Sem `itens`,
+// recebe tudo. Recebimento parcial exige `motivo`; o que não chegou volta ao estoque da consignatária e aos itens de remessa.
+async function receber({ empresa_id, id, usuario_id, destino_local_id, itens: recebidosInformados, motivo }) {
     return executarComLock('devolucoes_consignacao', { coluna: 'id', valor: id }, empresa_id, null, async (d, client) => {
         exigirPendente(d);
         const { rows: [v] } = await client.query('SELECT local_id FROM vinculos_consignacao WHERE id = $1 AND empresa_id = $2', [d.vinculo_id, empresa_id]);
@@ -192,10 +220,29 @@ async function receber({ empresa_id, id, usuario_id, destino_local_id }) {
             if (!rows.length) throw new AppError('Escolha um local de destino ativo (Central ou maleta)', 400);
         }
 
-        const porProduto = new Map();
-        for (const i of await itensDe(client, empresa_id, d.id)) porProduto.set(i.produto_id, (porProduto.get(i.produto_id) ?? 0) + i.quantidade);
+        const linhas = await itensDe(client, empresa_id, d.id);
+        const devolvido = new Map();
+        for (const i of linhas) devolvido.set(i.produto_id, (devolvido.get(i.produto_id) ?? 0) + i.quantidade);
 
-        for (const [produto_id, quantidade] of [...porProduto].sort((a, b) => a[0] - b[0])) {
+        let recebidas = new Map(devolvido);
+        if (recebidosInformados) {
+            recebidas = new Map();
+            for (const r of recebidosInformados) {
+                if (!devolvido.has(r.produto_id)) throw new AppError('Peça não faz parte desta devolução', 400);
+                if (recebidas.has(r.produto_id)) throw new AppError('Peça repetida no recebimento', 400);
+                if (r.quantidade > devolvido.get(r.produto_id)) throw new AppError('Quantidade recebida maior que a devolvida', 400);
+                recebidas.set(r.produto_id, r.quantidade);
+            }
+            for (const produto_id of devolvido.keys()) {
+                if (!recebidas.has(produto_id)) throw new AppError('Informe a quantidade recebida de todas as peças da devolução', 400);
+            }
+        }
+        const totalRecebido = [...recebidas.values()].reduce((t, q) => t + q, 0);
+        const parcial = [...devolvido].some(([pid, q]) => recebidas.get(pid) < q);
+        if (totalRecebido === 0) throw new AppError('Nenhuma peça recebida: use a recusa da devolução', 400);
+        if (parcial && !(motivo && motivo.trim().length >= 3)) throw new AppError('Informe o motivo do recebimento parcial', 400);
+
+        for (const [produto_id, quantidade] of [...recebidas].filter(([, q]) => q > 0).sort((a, b) => a[0] - b[0])) {
             const saida = await estoqueRepository.criarMovimentacao({
                 produto_id, tipo: 'saida', quantidade, usuario_id, empresa_id, local_id: v.local_id,
                 motivo: `Consignação: devolução #${d.id} recebida do parceiro`, origem: 'consignacao', consignacao: 'evento'
@@ -208,7 +255,19 @@ async function receber({ empresa_id, id, usuario_id, destino_local_id }) {
             if (entrada.erro) throw erroDeEstoque(entrada.erro, 'a peça');
         }
 
-        await resolver(client, d, { status: 'recebida', usuario_id, empresa_id, destino_local_id: destino });
+        const porLinha = distribuirRecebido(linhas, recebidas);
+        for (const i of linhas) {
+            await client.query(
+                'UPDATE devolucao_consignacao_itens SET quantidade_recebida = $3 WHERE id = $1 AND empresa_id = $2',
+                [i.id, empresa_id, porLinha.get(i.id)]
+            );
+        }
+        if (parcial) {
+            const naoRecebido = new Map(linhas.map((i) => [i.id, i.quantidade - porLinha.get(i.id)]));
+            await devolverAoParceiro(client, d, null, naoRecebido);
+        }
+
+        await resolver(client, d, { status: 'recebida', usuario_id, empresa_id, destino_local_id: destino, motivo: parcial ? motivo.trim() : null });
     });
 }
 
@@ -231,7 +290,7 @@ async function cancelar({ empresa_id, id, usuario_id, motivo }) {
     });
 }
 
-// Peças deste vínculo no estoque da consignatária, com o saldo na Central (origem padrão da devolução).
+// Peças deste vínculo no estoque da consignatária, com o saldo na Central e em cada local de origem possível (Central/maleta).
 async function pecasDaConsignataria(empresa_id, vinculo_id) {
     const { rows: [v] } = await db.query('SELECT id FROM vinculos_consignacao WHERE id = $1 AND empresa_consignataria_id = $2', [vinculo_id, empresa_id]);
     if (!v) return null;
@@ -239,11 +298,15 @@ async function pecasDaConsignataria(empresa_id, vinculo_id) {
         `SELECT p.id AS produto_id, p.nome, p.sku, p.estoque_atual,
                 COALESCE((SELECT el.saldo FROM estoque_locais el JOIN locais_estoque l ON l.id = el.local_id AND l.empresa_id = el.empresa_id
                           WHERE el.produto_id = p.id AND el.empresa_id = p.empresa_id AND l.tipo = 'central' AND l.ativo = true
-                          ORDER BY l.id LIMIT 1), 0) AS saldo_central
+                          ORDER BY l.id LIMIT 1), 0) AS saldo_central,
+                COALESCE((SELECT json_agg(json_build_object('local_id', l.id, 'nome', l.nome, 'tipo', l.tipo, 'saldo', el.saldo) ORDER BY l.id)
+                          FROM estoque_locais el JOIN locais_estoque l ON l.id = el.local_id AND l.empresa_id = el.empresa_id
+                          WHERE el.produto_id = p.id AND el.empresa_id = p.empresa_id AND l.ativo = true
+                            AND l.tipo = ANY($3::text[]) AND el.saldo > 0), '[]'::json) AS locais
          FROM produtos p
          WHERE p.empresa_id = $1 AND p.origem = 'consignado' AND p.consignacao_vinculo_id = $2 AND p.estoque_atual > 0
          ORDER BY p.nome, p.id`,
-        [empresa_id, vinculo_id]
+        [empresa_id, vinculo_id, DESTINOS_PERMITIDOS]
     );
     return rows;
 }

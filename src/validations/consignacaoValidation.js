@@ -95,7 +95,17 @@ const criarDevolucaoSchema = z.object({
     message: 'Produto repetido nos itens', path: ['itens']
 });
 
-const receberDevolucaoSchema = z.object({ destino_local_id: idPositivo('Local de destino').optional() }).strict();
+const receberDevolucaoSchema = z.object({
+    destino_local_id: idPositivo('Local de destino').optional(),
+    // Quanto chegou de cada peça (0..devolvida). Sem `itens`, recebe tudo; parcial exige `motivo`.
+    itens: z.array(z.object({
+        produto_id: idPositivo('Produto'),
+        quantidade: z.number({ error: 'Quantidade inválida' }).int('Quantidade inválida').min(0, 'Quantidade inválida').max(1000000, 'Quantidade muito alta')
+    }).strict()).min(1, 'Informe ao menos um item').max(LIMITES.REMESSA_MAX_ITENS).optional(),
+    motivo: z.string().trim().max(300, 'Motivo muito longo').optional()
+}).strict().refine((d) => !d.itens || new Set(d.itens.map((i) => i.produto_id)).size === d.itens.length, {
+    message: 'Produto repetido nos itens', path: ['itens']
+});
 
 const listarDevolucoesSchema = z.object({
     status: z.enum(['pendente', 'recebida', 'recusada', 'cancelada'], { error: 'Status inválido' }).optional(),

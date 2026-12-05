@@ -167,8 +167,15 @@ Como na remessa, **quem envia cria e quem recebe aceita**. Devolução não é d
 | `POST /vinculos/:id/devolucoes` `{ itens: [{ produto_id, quantidade }], origem_local_id?, observacao? }` | consignatária (`produto_id` = o produto consignado dela) |
 | `GET /vinculos/:id/pecas` (peças deste vínculo com saldo, para montar a devolução) | consignatária |
 | `GET /devolucoes?vinculo_id=&status=&page=&pageSize=` · `GET /devolucoes/:id` | as duas |
-| `POST /devolucoes/:id/receber` `{ destino_local_id? }` · `POST /devolucoes/:id/recusar` `{ motivo }` | consignante |
+| `POST /devolucoes/:id/receber` `{ destino_local_id?, itens?: [{ produto_id, quantidade }], motivo? }` (ver abaixo) · `POST /devolucoes/:id/recusar` `{ motivo }` | consignante |
 | `POST /devolucoes/:id/cancelar` `{ motivo }` | consignatária |
+
+### Devolução parcial e pela Maleta (migration 146)
+- **Origem**: `origem_local_id` aceita só Central ou maleta ativas da própria consignatária (400 nos demais, incluindo o local consignado). `GET /vinculos/:id/pecas` devolve, por peça, `saldo_central` e `locais: [{ local_id, nome, tipo, saldo }]`.
+- **Recebimento por item**: `itens` informa quanto chegou de cada peça da **consignante** (0..devolvido); todas as peças da devolução devem constar. Sem `itens`, recebe tudo. Zero em tudo → 400 (use a recusa).
+- **Parcial** (algum item < devolvido) exige `motivo` (≥ 3 caracteres) e fica gravado na devolução. O recebido sai do local consignado e entra no destino; o **não recebido volta ao local de origem da consignatária e aos itens de remessa** (`quantidade_baixada` diminui), como numa recusa. Status final: `recebida`; cada linha guarda `quantidade_recebida`.
+- A quantidade recebida é distribuída nas linhas FIFO da devolução da mais antiga (menor `remessa_item_id`) para a mais nova. Invariante: saldo do salão no produto = Σ(`quantidade` − `quantidade_baixada`) dos itens de remessa.
+- Sem efeito financeiro: parcial continua não gerando evento nem entrando no acerto.
 
 ## Valor de estoque e repasse: os conceitos separados
 Nos relatórios de estoque (`/relatorios/inventario`: `totais`, `por_local`, `items`; `sem_venda` de `/relatorios/produtos`), só com permissão de custo:
