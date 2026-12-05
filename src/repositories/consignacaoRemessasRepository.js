@@ -1,6 +1,6 @@
 const db = require('../config/db');
 const AppError = require('../errors/AppError');
-const { executarComLock } = require('./shared/transacoes');
+const { executarComLock, executarComLockPorteira } = require('./shared/transacoes');
 const transferencias = require('./transferenciasEstoqueRepository');
 const estoqueRepository = require('./estoqueRepository');
 
@@ -100,7 +100,7 @@ async function precosVigentes(client, empresa_id, produtoIds) {
 }
 
 async function criar({ empresa_id, usuario_id, vinculo_id, origem_local_id, itens, observacao }) {
-    return executarComLock('vinculos_consignacao', { coluna: 'id', valor: vinculo_id }, empresa_id, null, async (v, client) => {
+    return executarComLockPorteira('vinculos_consignacao', { coluna: 'id', valor: vinculo_id }, empresa_id, async (v, client) => {
         if (!v) throw new AppError('Vínculo não encontrado', 404);
         if (v.status !== 'ativo') throw new AppError('Só um vínculo ativo recebe remessas', 409);
 

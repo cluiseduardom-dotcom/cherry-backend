@@ -172,3 +172,12 @@ Como na remessa, **quem envia cria e quem recebe aceita**. Devolução não é d
 
 ## Valor de estoque
 Peça consignada (`produtos.origem = 'consignado'`) **não é patrimônio de quem a vende**: nos relatórios de estoque (`/relatorios/inventario`, `sem_venda` de `/relatorios/produtos`) ela continua nas unidades e nas listas (com `consignado: true`), mas o valor de custo dela é 0 nos itens e nos totais. O repasse devido ao parceiro é dívida tratada no acerto. Na consignante nada muda: as peças no local consignado seguem sendo estoque dela.
+
+## Ordem de locks (concorrência)
+
+- O vínculo é só a "porteira" de remessa, devolução e fechamento de acerto: trava-se com `executarComLockPorteira`
+  (`FOR NO KEY UPDATE`), nunca com `FOR UPDATE`. Motivo: a venda do salão trava o produto dele e depois insere
+  `consignacao_eventos`, o que pede `KEY SHARE` na linha do vínculo; com `FOR UPDATE` na devolução (vínculo → produto)
+  as duas transações se cruzavam e o Postgres abortava uma delas (deadlock, HTTP 500).
+- Ordem dentro dos fluxos de estoque: produto do salão → item de remessa (FIFO) → produto da consignante.
+- Regressão: `tests/routes/consignacaoConcorrencia.integration.test.js`.
