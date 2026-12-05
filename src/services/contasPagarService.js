@@ -60,6 +60,10 @@ async function criar(dados, usuario_id, empresaId) {
 // com FOR UPDATE), mesmo motivo de marcarComoPaga/cancelar: leitura+checagem
 // aqui deixaria uma janela para um PATCH concorrente escapar da validação.
 async function atualizar(id, dados, empresaId) {
+    if (await contasPagarRepository.ehDeAcertoConsignacao(id, empresaId)) {
+        throw new AppError('Esta conta nasceu de um acerto de consignação e não pode ser editada; só pode ser paga. Se estiver errada, fale com a empresa consignante.', 409);
+    }
+
     const atualizada = await contasPagarRepository.atualizar(id, dados, empresaId);
     return comAtraso(atualizada);
 }
@@ -82,6 +86,10 @@ async function marcarComoPaga(id, dados, usuario) {
 }
 
 async function cancelar(id, empresaId) {
+    if (await contasPagarRepository.ehDeAcertoConsignacao(id, empresaId)) {
+        throw new AppError('Esta conta nasceu de um acerto de consignação e não pode ser cancelada; só pode ser paga. Se estiver errada, fale com a empresa consignante.', 409);
+    }
+
     const cancelada = await contasPagarRepository.cancelar(id, empresaId);
     return comAtraso(cancelada);
 }

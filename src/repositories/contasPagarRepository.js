@@ -93,6 +93,16 @@ async function criar({ descricao, fornecedor, valor, data_vencimento, categoria,
 // /:id/pagar (ou /cancelar) passem ambos pela checagem de status antes de
 // qualquer um gravar. Não usa transicionarStatus porque o SET é dinâmico
 // (monta a partir dos campos informados), não uma string fixa.
+// Conta a pagar nascida de um acerto de consignação (consignatária). O valor é o do acerto confirmado: não se edita
+// nem se cancela por aqui; só se paga.
+async function ehDeAcertoConsignacao(id, empresa_id) {
+    const { rows } = await db.query(
+        'SELECT 1 FROM acertos_consignacao WHERE conta_pagar_id = $1 AND empresa_consignataria_id = $2 LIMIT 1',
+        [id, empresa_id]
+    );
+    return rows.length > 0;
+}
+
 async function atualizar(id, dados, empresa_id) {
     const campos = ['descricao', 'fornecedor', 'valor', 'data_vencimento', 'categoria', 'observacao'];
 
@@ -198,6 +208,7 @@ async function cancelarPorCompraId(compra_id, empresa_id, clienteExterno) {
 }
 
 module.exports = {
+    ehDeAcertoConsignacao,
     listarPaginado,
     buscarPorId,
     buscarPorRecebimentoId,

@@ -110,11 +110,23 @@ async function criar(dados, empresaId, usuarioId) {
     return comMargem(produto);
 }
 
+// Produto consignado (origem = 'consignado') é cadastro de terceiros: nome, código, unidade, custo (= repasse) e situação
+// vêm da consignante e só mudam por ela (remessa/reposição). O salão ajusta preço, categoria e loja.
+const CAMPOS_TRAVADOS_CONSIGNADO = ['nome', 'sku', 'unidade', 'custo', 'ativo', 'rastreia_unidade'];
+const MSG_CONSIGNADO = 'Este produto é consignado: nome, código, unidade, custo e situação vêm da empresa consignante. Você pode ajustar preço, categoria e loja.';
+
+// NUMERIC volta do pg como texto ('40.00'): custo compara como número.
+const mudou = (campo, novo, atual) => (campo === 'custo' ? Number(novo) !== Number(atual) : novo !== atual);
+
 async function atualizar(id, dados, empresaId) {
     const produto = await produtosRepository.buscarPorId(id, empresaId);
 
     if (!produto) {
         throw new AppError('Produto não encontrado', 404);
+    }
+
+    if (produto.origem === 'consignado' && CAMPOS_TRAVADOS_CONSIGNADO.some((campo) => dados[campo] !== undefined && mudou(campo, dados[campo], produto[campo]))) {
+        throw new AppError(MSG_CONSIGNADO, 409);
     }
 
     // A base só vale para G/ML: confere o resultado final (unidade e base novas ou as salvas).
@@ -154,6 +166,10 @@ async function remover(id, empresaId) {
 
     if (!produto) {
         throw new AppError('Produto não encontrado', 404);
+    }
+
+    if (produto.origem === 'consignado') {
+        throw new AppError(MSG_CONSIGNADO, 409);
     }
 
     const desativado = await produtosRepository.desativar(id, empresaId);
