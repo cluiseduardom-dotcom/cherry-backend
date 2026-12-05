@@ -171,7 +171,8 @@ async function produtos({ data_de: dataDe, data_ate: dataAte, ordem, limite }, u
         custo: dinheiro(l.custo),
         estoque_atual: num(l.estoque_atual),
         cobertura_dias: coberturaDias(l.estoque_atual, l.quantidade, dias),
-        ultima_venda: l.ultima_venda
+        ultima_venda: l.ultima_venda,
+        ...(l.origem === 'consignado' ? { consignado: true } : {})
     }));
 
     // A curva usa TODOS os produtos vendidos (não só os da página): cortar antes distorceria os 80%.
@@ -202,13 +203,20 @@ async function produtos({ data_de: dataDe, data_ate: dataAte, ordem, limite }, u
         sem_venda: {
             produtos: num(parados.resumo.produtos),
             unidades: num(parados.resumo.unidades),
-            ...(verCustos ? { valor_custo: dinheiro(parados.resumo.valor_custo) } : {}),
+            ...(verCustos ? {
+                valor_custo: dinheiro(parados.resumo.valor_custo),
+                valor_no_parceiro: dinheiro(parados.resumo.valor_no_parceiro),
+                valor_terceiros: dinheiro(parados.resumo.valor_terceiros)
+            } : {}),
             itens: parados.itens.map((p) => ({
                 produto_id: p.produto_id,
                 sku: p.sku,
                 nome: p.nome,
                 estoque_atual: num(p.estoque_atual),
-                ...(verCustos ? { valor_custo: dinheiro(p.origem === 'consignado' ? 0 : num(p.estoque_atual) * num(p.custo)) } : {}),
+                ...(verCustos ? {
+                    valor_custo: dinheiro(p.origem === 'consignado' ? 0 : num(p.estoque_atual) * num(p.custo)),
+                    ...(p.origem === 'consignado' ? { valor_terceiros: dinheiro(num(p.estoque_atual) * num(p.custo)) } : {})
+                } : {}),
                 ...(p.origem === 'consignado' ? { consignado: true } : {})
             }))
         }
@@ -249,7 +257,11 @@ async function inventario({ local_id: localId, tipo, somente_com_saldo: somenteC
             produtos: total,
             unidades: num(posicao.totais.unidades),
             abaixo_minimo: num(posicao.totais.abaixo_minimo),
-            ...(verValores ? { valor_custo: dinheiro(posicao.totais.valor_custo) } : {})
+            ...(verValores ? {
+                valor_custo: dinheiro(posicao.totais.valor_custo),
+                valor_no_parceiro: dinheiro(posicao.totais.valor_no_parceiro),
+                valor_terceiros: dinheiro(posicao.totais.valor_terceiros)
+            } : {})
         },
         por_local: locais.map((l) => ({
             local_id: l.local_id,
@@ -257,7 +269,11 @@ async function inventario({ local_id: localId, tipo, somente_com_saldo: somenteC
             tipo: l.tipo,
             produtos: num(l.produtos),
             unidades: num(l.unidades),
-            ...(verValores ? { valor_custo: dinheiro(l.valor_custo) } : {})
+            ...(verValores ? {
+                valor_custo: dinheiro(l.valor_custo),
+                valor_no_parceiro: dinheiro(l.valor_no_parceiro),
+                valor_terceiros: dinheiro(l.valor_terceiros)
+            } : {})
         })),
         items: posicao.itens.map((l) => {
             const saldo = num(l.saldo);
@@ -271,7 +287,13 @@ async function inventario({ local_id: localId, tipo, somente_com_saldo: somenteC
                 saldo,
                 estoque_minimo: num(l.estoque_minimo),
                 abaixo_minimo: num(l.estoque_minimo) > 0 && saldo <= num(l.estoque_minimo),
-                ...(verValores ? { custo_unitario: dinheiro(l.custo), valor_custo: dinheiro(l.origem === 'consignado' ? 0 : saldo * num(l.custo)) } : {}),
+                ...(verValores ? {
+                    custo_unitario: dinheiro(l.custo),
+                    valor_custo: dinheiro(l.origem === 'consignado' ? 0 : saldo * num(l.custo)),
+                    ...(l.origem === 'consignado'
+                        ? { valor_terceiros: dinheiro(saldo * num(l.custo)) }
+                        : { valor_no_parceiro: dinheiro(num(l.saldo_no_parceiro) * num(l.custo)) })
+                } : {}),
                 ...(l.origem === 'consignado' ? { consignado: true } : {})
             };
         }),

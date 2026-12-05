@@ -170,8 +170,18 @@ Como na remessa, **quem envia cria e quem recebe aceita**. Devolução não é d
 | `POST /devolucoes/:id/receber` `{ destino_local_id? }` · `POST /devolucoes/:id/recusar` `{ motivo }` | consignante |
 | `POST /devolucoes/:id/cancelar` `{ motivo }` | consignatária |
 
-## Valor de estoque
-Peça consignada (`produtos.origem = 'consignado'`) **não é patrimônio de quem a vende**: nos relatórios de estoque (`/relatorios/inventario`, `sem_venda` de `/relatorios/produtos`) ela continua nas unidades e nas listas (com `consignado: true`), mas o valor de custo dela é 0 nos itens e nos totais. O repasse devido ao parceiro é dívida tratada no acerto. Na consignante nada muda: as peças no local consignado seguem sendo estoque dela.
+## Valor de estoque e repasse: os conceitos separados
+Nos relatórios de estoque (`/relatorios/inventario`: `totais`, `por_local`, `items`; `sem_venda` de `/relatorios/produtos`), só com permissão de custo:
+
+| Campo | O que é | Quem vê valor |
+|---|---|---|
+| `valor_custo` | **Patrimônio próprio**: peças próprias × custo, em qualquer local (inclui as que estão no parceiro). Peça consignada (`origem = 'consignado'`) vale 0 aqui. | os dois |
+| `valor_no_parceiro` | **Capital próprio imobilizado**: parte do `valor_custo` parada em local `consignado`. Não soma ao patrimônio, só mostra quanto dele está fora de casa. | consignante |
+| `valor_terceiros` | **Estoque de terceiros**: peça consignada em mãos × `produtos.custo` (= repasse). É do parceiro; nunca soma ao patrimônio. | consignatária |
+
+- **Custo econômico da mercadoria vendida**: `itens_venda.custo_unitario` = repasse FIFO (ver "Custo do item vendido"); `/relatorios/produtos` marca `consignado: true` e a margem (`lucro_bruto`) é preço − repasse.
+- **Repasse devido** (`GET /consignacao/vinculos/:id/resumo`): `devido_em_aberto` (eventos ainda sem acerto confirmado) + `devido_em_acerto` (acerto **confirmado** e não recebido) = `devido_total`. Acerto pendente ou contestado não soma: os eventos dele seguem em aberto.
+- Vendedor não recebe nenhum desses valores. A margem da consignante sobre o que o parceiro vendeu (repasse − custo da peça dela) fica fora: o custo histórico da peça dela não é congelado no evento.
 
 ## Ordem de locks (concorrência)
 

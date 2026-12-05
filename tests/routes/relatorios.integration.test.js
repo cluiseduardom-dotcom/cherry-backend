@@ -333,7 +333,7 @@ describe('GET /relatorios/inventario', () => {
         const { totais, items, por_local: porLocal } = res.body.data;
 
         // P4 está inativo mas tem 9 unidades na prateleira: continua no inventário (com `ativo: false`).
-        expect(totais).toEqual({ produtos: 4, unidades: 42, abaixo_minimo: 1, valor_custo: 553 });
+        expect(totais).toEqual({ produtos: 4, unidades: 42, abaixo_minimo: 1, valor_custo: 553, valor_no_parceiro: 0, valor_terceiros: 0 });
         expect(items.map((i) => [i.nome, i.saldo, i.ativo])).toEqual([
             ['Produto P1', 5, true], ['Produto P2', 20, true], ['Produto P3', 8, true], ['Produto P4', 9, false]
         ]);
