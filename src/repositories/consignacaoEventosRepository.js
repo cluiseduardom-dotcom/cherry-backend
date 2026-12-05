@@ -85,6 +85,14 @@ async function inserirEvento(client, e) {
     return rows[0].id;
 }
 
+// Custo econômico da peça consignada vendida = o repasse devido por ela, ponderado pelos itens de remessa que o FIFO
+// consumiu (cada remessa pode ter um repasse). Em centavos inteiros; o item de venda guarda 6 casas.
+function custoPonderadoDoRepasse(alocacoes) {
+    const quantidade = alocacoes.reduce((soma, { quantidade: q }) => soma + q, 0);
+    const centavos = alocacoes.reduce((soma, { item, quantidade: q }) => soma + Math.round(Number(item.valor_repasse) * 100) * q, 0);
+    return (centavos / 100 / quantidade).toFixed(6);
+}
+
 // Venda na consignatária: `itens` são as linhas de itens_venda recém-gravadas (id, produto_id, quantidade, preco_unitario).
 // Itens de produtos próprios são ignorados. O preço praticado é o unitário do item (antes do desconto geral da venda).
 async function registrarVendas(client, { empresa_id, venda_id, itens }) {
@@ -98,6 +106,13 @@ async function registrarVendas(client, { empresa_id, venda_id, itens }) {
     for (const item of itens.filter((i) => consignados.has(i.produto_id))) {
         const v = await vinculoDoProduto(client, empresa_id, item.produto_id);
         const alocacoes = await alocarFifo(client, { empresa_consignataria_id: empresa_id, produto_consignatario_id: item.produto_id, quantidade: item.quantidade });
+
+        // O custo congelado no item da venda era o produtos.custo (repasse da última reposição). O repasse de verdade é o das
+        // remessas de onde as peças saíram: sem isto a margem do salão e o repasse devido deixam de bater.
+        await client.query(
+            'UPDATE itens_venda SET custo_unitario = $3 WHERE id = $1 AND empresa_id = $2',
+            [item.id, empresa_id, custoPonderadoDoRepasse(alocacoes)]
+        );
 
         for (const { item: ri, quantidade } of alocacoes) {
             await inserirEvento(client, {
