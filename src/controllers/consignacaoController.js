@@ -17,6 +17,16 @@ function parseId(valor) {
     return id;
 }
 
+// Idempotency-Key opcional (mesmo formato do caixa): com ela, repetir o POST (retry, duplo clique) devolve o mesmo recurso.
+const CHAVE_IDEMPOTENCIA = /^[A-Za-z0-9_-]{8,80}$/;
+
+function chaveIdempotencia(req) {
+    const chave = (req.get('Idempotency-Key') ?? '').trim();
+    if (!chave) return null;
+    if (!CHAVE_IDEMPOTENCIA.test(chave)) throw new AppError('Idempotency-Key inválida (use de 8 a 80 letras, números, _ ou -)', 400);
+    return chave;
+}
+
 function parseCorpo(schema, corpo) {
     const r = schema.safeParse(corpo ?? {});
     if (!r.success) throw new AppError(r.error.issues[0].message, 400);
@@ -83,7 +93,7 @@ const aceitarConvite = rota(async (req, res) => {
 const criarRemessa = rota(async (req, res) => {
     const vinculoId = parseId(req.params.id);
     const dados = parseCorpo(criarRemessaSchema, req.body);
-    return response.success(res, await remessas.criar(vinculoId, dados, req.usuario), 201);
+    return response.success(res, await remessas.criar(vinculoId, dados, req.usuario, chaveIdempotencia(req)), 201);
 });
 
 const listarRemessas = rota(async (req, res) => {
@@ -121,7 +131,7 @@ const resumoVinculo = rota(async (req, res) => response.success(res, await event
 const fecharAcerto = rota(async (req, res) => {
     const vinculoId = parseId(req.params.id);
     const dados = parseCorpo(fecharAcertoSchema, req.body);
-    return response.success(res, await acertos.fechar(vinculoId, dados, req.usuario), 201);
+    return response.success(res, await acertos.fechar(vinculoId, dados, req.usuario, chaveIdempotencia(req)), 201);
 });
 
 const listarAcertos = rota(async (req, res) => {
@@ -158,7 +168,7 @@ const receberAcerto = rota(async (req, res) => {
 const criarDevolucao = rota(async (req, res) => {
     const vinculoId = parseId(req.params.id);
     const dados = parseCorpo(criarDevolucaoSchema, req.body);
-    return response.success(res, await devolucoes.criar(vinculoId, dados, req.usuario), 201);
+    return response.success(res, await devolucoes.criar(vinculoId, dados, req.usuario, chaveIdempotencia(req)), 201);
 });
 
 const pecasParaDevolver = rota(async (req, res) => response.success(res, await devolucoes.pecas(parseId(req.params.id), req.usuario)));

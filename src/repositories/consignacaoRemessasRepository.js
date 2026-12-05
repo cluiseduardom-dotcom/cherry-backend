@@ -1,6 +1,7 @@
 const db = require('../config/db');
 const AppError = require('../errors/AppError');
 const { executarComLock, executarComLockPorteira } = require('./shared/transacoes');
+const idempotencia = require('./shared/idempotencia');
 const transferencias = require('./transferenciasEstoqueRepository');
 const estoqueRepository = require('./estoqueRepository');
 
@@ -99,9 +100,11 @@ async function precosVigentes(client, empresa_id, produtoIds) {
     return new Map(rows.map((r) => [r.produto_id, r.preco_venda]));
 }
 
-async function criar({ empresa_id, usuario_id, vinculo_id, origem_local_id, itens, observacao }) {
+async function criar({ empresa_id, usuario_id, vinculo_id, origem_local_id, itens, observacao, idempotencia: idem }) {
     return executarComLockPorteira('vinculos_consignacao', { coluna: 'id', valor: vinculo_id }, empresa_id, async (v, client) => {
         if (!v) throw new AppError('Vínculo não encontrado', 404);
+        const reserva = await idempotencia.reservar(client, { empresa_id, usuario_id, ...idem, endpoint: `POST /consignacao/vinculos/${vinculo_id}/remessas` });
+        if (reserva?.repetida) return reserva.recurso_id;
         if (v.status !== 'ativo') throw new AppError('Só um vínculo ativo recebe remessas', 409);
 
         const ids = itens.map((i) => i.produto_id);
@@ -153,6 +156,7 @@ async function criar({ empresa_id, usuario_id, vinculo_id, origem_local_id, iten
             );
         }
 
+        await idempotencia.registrar(client, reserva, remessa.id);
         return remessa.id;
     });
 }
