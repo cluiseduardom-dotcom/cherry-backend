@@ -216,4 +216,23 @@ describe('Consignação: relatórios com os conceitos separados (PR E)', () => {
         expect((await post(C, `/consignacao/acertos/${acerto.body.data.id}/receber`)).status).toBe(200);
         expect((await get(C, url)).body.data).toMatchObject({ devido_em_aberto: 0, devido_em_acerto: 0, devido_total: 0 });
     });
+
+    test('resumo do vínculo: peças paradas (aceitas há mais de 30 dias sem venda) e acertos esperando', async () => {
+        const url = `/consignacao/vinculos/${C.vinculoId}/resumo`;
+        expect((await get(C, url)).body.data).toMatchObject({ pecas_paradas: 0, acertos_pendentes: 0, acertos_a_receber: 0 });
+
+        await db.query(`UPDATE remessas_consignacao SET resolvido_em = NOW() - interval '40 days' WHERE empresa_id = $1`, [C.empresaId]);
+        // Restam 1 colar e 2 brincos (remessa 2) sem venda; o brinco da remessa 1 vendeu agora e sai da conta.
+        expect((await get(S, url)).body.data.pecas_paradas).toBe(3);
+
+        const produto = (await um(`SELECT id FROM produtos WHERE empresa_id = $1 AND origem = 'consignado' AND consignacao_produto_origem_id = $2`, [S.empresaId, C.colar])).id;
+        expect((await vender(produto, 1, 200)).status).toBe(201);
+        const acerto = await post(C, `/consignacao/vinculos/${C.vinculoId}/acertos`);
+        expect(acerto.status).toBe(201);
+        expect((await get(C, url)).body.data).toMatchObject({ acertos_pendentes: 1, acertos_a_receber: 0 });
+        expect((await post(S, `/consignacao/acertos/${acerto.body.data.id}/confirmar`)).status).toBe(200);
+        expect((await get(C, url)).body.data).toMatchObject({ acertos_pendentes: 0, acertos_a_receber: 1 });
+        expect((await post(C, `/consignacao/acertos/${acerto.body.data.id}/receber`)).status).toBe(200);
+        expect((await get(C, url)).body.data).toMatchObject({ acertos_pendentes: 0, acertos_a_receber: 0 });
+    });
 });

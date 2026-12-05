@@ -181,6 +181,7 @@ Nos relatórios de estoque (`/relatorios/inventario`: `totais`, `por_local`, `it
 
 - **Custo econômico da mercadoria vendida**: `itens_venda.custo_unitario` = repasse FIFO (ver "Custo do item vendido"); `/relatorios/produtos` marca `consignado: true` e a margem (`lucro_bruto`) é preço − repasse.
 - **Repasse devido** (`GET /consignacao/vinculos/:id/resumo`): `devido_em_aberto` (eventos ainda sem acerto confirmado) + `devido_em_acerto` (acerto **confirmado** e não recebido) = `devido_total`. Acerto pendente ou contestado não soma: os eventos dele seguem em aberto.
+- Sinais do resumo para a Central: `acertos_pendentes` (pendente + contestado), `acertos_a_receber` (confirmado) e `pecas_paradas` (saldo com o parceiro de itens de remessa aceita há mais de 30 dias sem venda nos últimos 30 dias).
 - Vendedor não recebe nenhum desses valores. A margem da consignante sobre o que o parceiro vendeu (repasse − custo da peça dela) fica fora: o custo histórico da peça dela não é congelado no evento.
 
 ## Ordem de locks (concorrência)

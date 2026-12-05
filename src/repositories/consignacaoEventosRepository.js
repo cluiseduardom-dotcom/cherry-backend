@@ -32,6 +32,9 @@ async function vinculoDoProduto(client, empresa_id, produto_id) {
 }
 
 // Itens de remessa aceitos deste produto da consignatária, do mais antigo ao mais novo, com peças ainda não baixadas.
+// Peça sem venda neste prazo, depois de aceita, conta como parada no resumo do vínculo.
+const DIAS_PECA_PARADA = 30;
+
 async function alocarFifo(client, { empresa_consignataria_id, produto_consignatario_id, quantidade }) {
     const { rows } = await client.query(
         `SELECT id, empresa_id, produto_id, quantidade, quantidade_baixada,
@@ -268,6 +271,23 @@ async function resumo(empresa_id, vinculo_id) {
          FROM acertos_consignacao WHERE empresa_id = $1 AND vinculo_id = $2`,
         [v.empresa_id, v.id]
     );
+    // Sinais para a Central: acertos esperando alguém (pendente/contestado) ou dinheiro a receber (confirmado), e peças
+    // paradas = saldo com o parceiro de itens de remessa aceita há mais de DIAS_PECA_PARADA dias sem nenhuma venda no período.
+    const { rows: [sinais] } = await db.query(
+        `SELECT (SELECT COUNT(*)::int FROM acertos_consignacao
+                  WHERE empresa_id = $1 AND vinculo_id = $2 AND status IN ('pendente', 'contestado')) AS acertos_pendentes,
+                (SELECT COUNT(*)::int FROM acertos_consignacao
+                  WHERE empresa_id = $1 AND vinculo_id = $2 AND status = 'confirmado') AS acertos_a_receber,
+                (SELECT COALESCE(SUM(i.quantidade - i.quantidade_baixada), 0)::int
+                   FROM remessa_consignacao_itens i
+                   JOIN remessas_consignacao r ON r.id = i.remessa_id AND r.empresa_id = i.empresa_id
+                  WHERE r.empresa_id = $1 AND r.vinculo_id = $2 AND r.status = 'aceita'
+                    AND r.resolvido_em < NOW() - make_interval(days => $3)
+                    AND NOT EXISTS (SELECT 1 FROM consignacao_eventos e
+                                     WHERE e.empresa_id = i.empresa_id AND e.remessa_item_id = i.id AND e.tipo = 'venda'
+                                       AND e.criado_em >= NOW() - make_interval(days => $3))) AS pecas_paradas`,
+        [v.empresa_id, v.id, DIAS_PECA_PARADA]
+    );
     // Peças já saídas do parceiro, a caminho da consignante (devolução pendente); recebidas não contam mais.
     const { rows: [dev] } = await db.query(
         `SELECT COALESCE(SUM(i.quantidade), 0)::int AS em_devolucao
@@ -277,7 +297,7 @@ async function resumo(empresa_id, vinculo_id) {
         [v.empresa_id, v.id]
     );
     const devido_total = Math.round((mov.devido_em_aberto + ace.devido_em_acerto) * 100) / 100;
-    return { vinculo_id: v.id, empresa_id: v.empresa_id, ...pecas, ...mov, ...ace, ...dev, devido_total };
+    return { vinculo_id: v.id, empresa_id: v.empresa_id, ...pecas, ...mov, ...ace, ...sinais, ...dev, devido_total };
 }
 
 module.exports = {
