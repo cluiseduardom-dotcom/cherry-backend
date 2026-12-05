@@ -160,7 +160,7 @@ async function canceladasPorVendedor(empresaId, dataDe, dataAte) {
 // que não é rateado por item); custo = custo congelado no item.
 async function produtosVendidos(empresaId, dataDe, dataAte) {
     const { rows } = await db.query(
-        `SELECT iv.produto_id, p.sku, p.nome, p.estoque_atual,
+        `SELECT iv.produto_id, p.sku, p.nome, p.estoque_atual, p.origem,
                 SUM(iv.quantidade) AS quantidade,
                 SUM(iv.quantidade * iv.preco_unitario) AS receita,
                 SUM(iv.quantidade * iv.custo_unitario) AS custo,
@@ -170,7 +170,7 @@ async function produtosVendidos(empresaId, dataDe, dataAte) {
            JOIN produtos p ON p.id = iv.produto_id AND p.empresa_id = iv.empresa_id
           WHERE iv.empresa_id = $1 AND v.status = 'finalizada'
             AND ${DIA} >= $2 AND ${DIA} <= $3
-          GROUP BY iv.produto_id, p.sku, p.nome, p.estoque_atual`,
+          GROUP BY iv.produto_id, p.sku, p.nome, p.estoque_atual, p.origem`,
         [empresaId, dataDe, dataAte]
     );
 
@@ -180,6 +180,17 @@ async function produtosVendidos(empresaId, dataDe, dataAte) {
 // Peça consignada (de terceiro, migration 141) não é patrimônio de quem a vende: o valor de custo dela não entra nos totais.
 // O repasse que o parceiro deve é dívida contabilizada no acerto, não estoque próprio.
 const CUSTO_PROPRIO = (saldo) => `CASE WHEN p.origem = 'consignado' THEN 0 ELSE ${saldo} * p.custo END`;
+
+// Estoque de terceiros: a mesma peça consignada, avaliada pelo repasse (produtos.custo = repasse). É o que o salão tem em
+// mãos mas deve à consignante: informação à parte, nunca somada ao patrimônio próprio.
+const VALOR_TERCEIROS = (saldo) => `CASE WHEN p.origem = 'consignado' THEN ${saldo} * p.custo ELSE 0 END`;
+
+// Capital próprio imobilizado no parceiro: peças PRÓPRIAS paradas em local 'consignado' (do vínculo). Continuam no
+// patrimônio próprio (valor_custo); isto só diz quanto dele está fora de casa.
+const CAPITAL_NO_PARCEIRO = (saldoNoLocal) => `CASE WHEN p.origem = 'consignado' THEN 0 ELSE ${saldoNoLocal} * p.custo END`;
+const SALDO_EM_LOCAL_CONSIGNADO = `COALESCE((SELECT SUM(elc.saldo) FROM estoque_locais elc
+                    JOIN locais_estoque lc ON lc.id = elc.local_id AND lc.empresa_id = elc.empresa_id
+                   WHERE elc.produto_id = p.id AND elc.empresa_id = p.empresa_id AND lc.tipo = 'consignado'), 0)`;
 
 // Produtos ativos, com estoque, que não tiveram nenhuma venda no período (capital parado).
 async function produtosSemVenda(empresaId, dataDe, dataAte, limite = 50) {
@@ -194,7 +205,9 @@ async function produtosSemVenda(empresaId, dataDe, dataAte, limite = 50) {
     const [resumo, lista] = await Promise.all([
         db.query(
             `SELECT COUNT(*)::int AS produtos, COALESCE(SUM(p.estoque_atual), 0) AS unidades,
-                    COALESCE(SUM(${CUSTO_PROPRIO('p.estoque_atual')}), 0) AS valor_custo
+                    COALESCE(SUM(${CUSTO_PROPRIO('p.estoque_atual')}), 0) AS valor_custo,
+                    COALESCE(SUM(${CAPITAL_NO_PARCEIRO(SALDO_EM_LOCAL_CONSIGNADO)}), 0) AS valor_no_parceiro,
+                    COALESCE(SUM(${VALOR_TERCEIROS('p.estoque_atual')}), 0) AS valor_terceiros
                FROM produtos p WHERE ${filtro}`,
             [empresaId, dataDe, dataAte]
         ),
@@ -225,12 +238,15 @@ async function posicaoEstoque(empresaId, { localId, tipoProduto, somenteComSaldo
     const valores = [empresaId, tipoProduto];
     let origem = 'FROM produtos p';
     let saldo = 'p.estoque_atual';
+    let saldoNoParceiro = SALDO_EM_LOCAL_CONSIGNADO;
 
     if (localId) {
         valores.push(localId);
         origem = `FROM produtos p
-                  JOIN estoque_locais el ON el.produto_id = p.id AND el.empresa_id = p.empresa_id AND el.local_id = $${valores.length}`;
+                  JOIN estoque_locais el ON el.produto_id = p.id AND el.empresa_id = p.empresa_id AND el.local_id = $${valores.length}
+                  JOIN locais_estoque lc ON lc.id = el.local_id AND lc.empresa_id = el.empresa_id`;
         saldo = 'el.saldo';
+        saldoNoParceiro = `CASE WHEN lc.tipo = 'consignado' THEN el.saldo ELSE 0 END`;
     }
 
     const filtroSaldo = somenteComSaldo ? `AND ${saldo} > 0` : '';
@@ -241,13 +257,15 @@ async function posicaoEstoque(empresaId, { localId, tipoProduto, somenteComSaldo
             `SELECT COUNT(*)::int AS produtos,
                     COALESCE(SUM(${saldo}), 0) AS unidades,
                     COALESCE(SUM(${CUSTO_PROPRIO(saldo)}), 0) AS valor_custo,
+                    COALESCE(SUM(${CAPITAL_NO_PARCEIRO(saldoNoParceiro)}), 0) AS valor_no_parceiro,
+                    COALESCE(SUM(${VALOR_TERCEIROS(saldo)}), 0) AS valor_terceiros,
                     COUNT(*) FILTER (WHERE ${saldo} <= p.estoque_minimo AND p.estoque_minimo > 0)::int AS abaixo_minimo
                ${origem} ${filtro}`,
             valores
         ),
         db.query(
             `SELECT p.id AS produto_id, p.sku, p.nome, p.unidade, p.ativo, p.estoque_minimo, p.custo, p.origem,
-                    ${saldo} AS saldo
+                    ${saldo} AS saldo, ${saldoNoParceiro} AS saldo_no_parceiro
                ${origem} ${filtro}
               ORDER BY p.nome, p.id
               LIMIT $${valores.length + 1} OFFSET $${valores.length + 2}`,
@@ -263,7 +281,9 @@ async function resumoPorLocal(empresaId, tipoProduto) {
         `SELECT l.id AS local_id, l.nome, l.tipo,
                 COUNT(p.id) FILTER (WHERE el.saldo > 0)::int AS produtos,
                 COALESCE(SUM(el.saldo), 0) AS unidades,
-                COALESCE(SUM(${CUSTO_PROPRIO('el.saldo')}), 0) AS valor_custo
+                COALESCE(SUM(${CUSTO_PROPRIO('el.saldo')}), 0) AS valor_custo,
+                CASE WHEN l.tipo = 'consignado' THEN COALESCE(SUM(${CUSTO_PROPRIO('el.saldo')}), 0) ELSE 0 END AS valor_no_parceiro,
+                COALESCE(SUM(${VALOR_TERCEIROS('el.saldo')}), 0) AS valor_terceiros
            FROM locais_estoque l
            LEFT JOIN estoque_locais el ON el.local_id = l.id AND el.empresa_id = l.empresa_id
            LEFT JOIN produtos p ON p.id = el.produto_id AND p.empresa_id = l.empresa_id AND p.tipo = $2

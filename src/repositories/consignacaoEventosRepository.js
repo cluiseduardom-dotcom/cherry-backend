@@ -261,6 +261,13 @@ async function resumo(empresa_id, vinculo_id) {
          FROM consignacao_eventos WHERE empresa_id = $1 AND vinculo_id = $2`,
         [v.empresa_id, v.id]
     );
+    // Repasse devido = o que ainda não foi pago: eventos em aberto (ainda sem acerto confirmado) + acertos confirmados e não
+    // recebidos. Acerto pendente/contestado não soma: os eventos dele seguem em aberto (só ganham acerto_id na confirmação).
+    const { rows: [ace] } = await db.query(
+        `SELECT COALESCE(SUM(total) FILTER (WHERE status = 'confirmado'), 0)::float8 AS devido_em_acerto
+         FROM acertos_consignacao WHERE empresa_id = $1 AND vinculo_id = $2`,
+        [v.empresa_id, v.id]
+    );
     // Peças já saídas do parceiro, a caminho da consignante (devolução pendente); recebidas não contam mais.
     const { rows: [dev] } = await db.query(
         `SELECT COALESCE(SUM(i.quantidade), 0)::int AS em_devolucao
@@ -269,7 +276,8 @@ async function resumo(empresa_id, vinculo_id) {
          WHERE d.empresa_id = $1 AND d.vinculo_id = $2 AND d.status = 'pendente'`,
         [v.empresa_id, v.id]
     );
-    return { vinculo_id: v.id, empresa_id: v.empresa_id, ...pecas, ...mov, ...dev };
+    const devido_total = Math.round((mov.devido_em_aberto + ace.devido_em_acerto) * 100) / 100;
+    return { vinculo_id: v.id, empresa_id: v.empresa_id, ...pecas, ...mov, ...ace, ...dev, devido_total };
 }
 
 module.exports = {
