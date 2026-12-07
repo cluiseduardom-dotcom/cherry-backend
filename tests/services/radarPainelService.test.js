@@ -31,7 +31,9 @@ describe('radarPainelService', () => {
         });
 
         const result = await radar.consultarOportunidades({ uf: 'SP', daysAhead: 15, category: 'escritorio', minScore: 40 });
-        const [url, options] = global.fetch.mock.calls[0];
+        const [urlChamada, options] = global.fetch.mock.calls[0];
+        // O serviço passa um objeto URL ao fetch; o texto da URL é o que importa aqui.
+        const url = String(urlChamada);
 
         expect(url).toContain('uf=SP');
         expect(url).toContain('daysAhead=15');
