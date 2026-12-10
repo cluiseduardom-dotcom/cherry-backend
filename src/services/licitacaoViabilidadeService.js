@@ -322,8 +322,282 @@ async function escolherCotacao(empresaId, analiseId, itemId, cotacaoId, versaoRe
     });
 }
 
+
+// ------------------------------------------------------------------ Fase 3: fluxo completo usado pelas rotas
+
+// Importa a oportunidade e abre a análise (rascunho) com os itens. Clicar duas vezes não cria duas versões: havendo
+// rascunho dessa oportunidade, ele é devolvido (a menos que `nova_versao`).
+async function importarEAbrir(empresaId, operadorId, dados) {
+    const { oportunidade, criada } = await importarOportunidade(empresaId, operadorId, dados);
+    if (!dados.nova_versao) {
+        const { rows } = await db.query(
+            `SELECT id, versao FROM licitacao_analises WHERE empresa_id = $1 AND oportunidade_id = $2 AND status = 'rascunho'
+              ORDER BY versao DESC LIMIT 1`,
+            [empresaId, oportunidade.id]
+        );
+        if (rows.length) return { oportunidade_id: oportunidade.id, oportunidade_criada: criada, analise_id: rows[0].id, versao: rows[0].versao, reaproveitada: true };
+    }
+    const analise = await criarAnalise(empresaId, operadorId, {
+        oportunidade_id: oportunidade.id,
+        dados_licitacao: dados.dados_licitacao,
+        dados_importados_snapshot: { ...dados.dados_importados, itens_importados: dados.itens.length },
+        itens: dados.itens
+    });
+    return { oportunidade_id: oportunidade.id, oportunidade_criada: criada, analise_id: analise.id, versao: analise.versao, reaproveitada: false };
+}
+
+async function listar(empresaId, { status, classificacao, q, limit, offset }) {
+    const params = [empresaId];
+    const filtros = ['a.empresa_id = $1'];
+    if (status) { params.push(status); filtros.push(`a.status = $${params.length}`); }
+    if (classificacao) { params.push(classificacao); filtros.push(`a.classificacao = $${params.length}`); }
+    if (q) {
+        params.push(`%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+        filtros.push(`(o.numero_controle_pncp ILIKE $${params.length} OR a.dados_licitacao->'objeto'->>'valor' ILIKE $${params.length}
+                      OR a.dados_licitacao->'orgao'->>'valor' ILIKE $${params.length})`);
+    }
+    params.push(limit, offset);
+    const { rows } = await db.query(
+        `SELECT a.id, a.versao, a.status, a.classificacao, a.criado_em, a.atualizado_em, a.finalizada_em,
+                o.id AS oportunidade_id, o.numero_controle_pncp,
+                a.dados_licitacao->'orgao'->>'valor' AS orgao, a.dados_licitacao->'objeto'->>'valor' AS objeto,
+                a.faturamento, a.resultado->>'lucro' AS lucro_previsto, a.resultado->>'margem_pct' AS margem_prevista,
+                r.resultado AS resultado_disputa, r.lucro_realizado,
+                COUNT(*) OVER() AS total
+           FROM licitacao_analises a
+           JOIN licitacao_oportunidades o ON o.id = a.oportunidade_id AND o.empresa_id = a.empresa_id
+           LEFT JOIN licitacao_resultados r ON r.analise_id = a.id AND r.empresa_id = a.empresa_id
+          WHERE ${filtros.join(' AND ')}
+          ORDER BY a.criado_em DESC, a.id DESC
+          LIMIT $${params.length - 1} OFFSET $${params.length}`,
+        params
+    );
+    return { total: rows.length ? Number(rows[0].total) : 0, items: rows.map(({ total, ...r }) => r) };
+}
+
+async function detalhe(empresaId, analiseId) {
+    const { analise, itens } = await carregar(db, empresaId, analiseId);
+    const cotacoes = await db.query(
+        `SELECT c.id, c.analise_item_id, c.fornecedor_id, f.nome AS fornecedor_nome, c.descricao_produto, c.codigo_catalogo, c.marca,
+                c.preco_unitario, c.frete_aquisicao, c.prazo_entrega_dias, c.validade, c.garantia, c.condicoes_pagamento,
+                c.emite_nota_fiscal, c.observacoes, c.cotada_em, c.cotacao_origem_id, c.criado_em
+           FROM licitacao_cotacoes c
+           JOIN licitacao_analise_itens i ON i.id = c.analise_item_id AND i.empresa_id = c.empresa_id
+           JOIN fornecedores f ON f.id = c.fornecedor_id AND f.empresa_id = c.empresa_id
+          WHERE i.analise_id = $1 AND c.empresa_id = $2
+          ORDER BY c.criado_em DESC`,
+        [analiseId, empresaId]
+    );
+    const hoje = hojeSP();
+    const porItem = {};
+    for (const c of cotacoes.rows) {
+        const validade = dataDoBanco(c.validade);
+        (porItem[c.analise_item_id] ||= []).push({
+            ...c, validade, cotada_em: dataDoBanco(c.cotada_em),
+            situacao: validade === null ? 'sem_validade' : (validade < hoje ? 'vencida' : 'valida')
+        });
+    }
+    const [simulacoes, disputa] = await Promise.all([
+        db.query(`SELECT id, faturamento, resultado, criado_em FROM licitacao_simulacoes WHERE analise_id = $1 AND empresa_id = $2
+                   ORDER BY criado_em DESC LIMIT 20`, [analiseId, empresaId]),
+        db.query(`SELECT * FROM licitacao_resultados WHERE analise_id = $1 AND empresa_id = $2`, [analiseId, empresaId])
+    ]);
+    const premissas = {};
+    for (const c of CAMPOS_PREMISSAS) premissas[c] = analise[c];
+    return {
+        id: analise.id, oportunidade_id: analise.oportunidade_id, numero_controle_pncp: analise.numero_controle_pncp,
+        versao: analise.versao, analise_origem_id: analise.analise_origem_id, status: analise.status,
+        versao_registro: analise.versao_registro, dados_licitacao: analise.dados_licitacao, premissas,
+        requisitos: analise.requisitos, justificativa: analise.justificativa, resultado: analise.resultado,
+        classificacao: analise.classificacao, snapshot_hash: analise.snapshot_hash, finalizada_em: analise.finalizada_em,
+        criado_em: analise.criado_em, atualizado_em: analise.atualizado_em,
+        itens: itens.map((i) => ({
+            id: i.id, numero_item: i.numero_item, participa: i.participa, codigo_catalogo: i.codigo_catalogo, descricao: i.descricao,
+            marca_referencia: i.marca_referencia, quantidade: i.quantidade, unidade: i.unidade,
+            valor_unitario_estimado: i.valor_unitario_estimado, valor_total_estimado: i.valor_total_estimado, origem: i.origem,
+            observacoes: i.observacoes, cotacao_escolhida_id: i.cotacao_escolhida_id, cotacoes: porItem[i.id] || []
+        })),
+        simulacoes: simulacoes.rows,
+        disputa: disputa.rows[0] ? { ...disputa.rows[0], data_disputa: dataDoBanco(disputa.rows[0].data_disputa),
+            data_contratacao: dataDoBanco(disputa.rows[0].data_contratacao) } : null
+    };
+}
+
+// Atualiza seção A, premissas, requisitos e campos editáveis dos itens; recalcula no servidor na mesma transação.
+async function atualizar(empresaId, analiseId, dados, agora = new Date()) {
+    return emTransacao(async (client) => {
+        const { analise } = await carregar(client, empresaId, analiseId, { travar: true });
+        conferirVersao(analise, dados.versao_registro);
+        const sets = [];
+        const valores = [analiseId, empresaId];
+        const set = (coluna, valor) => { valores.push(valor); sets.push(`${coluna} = $${valores.length}`); };
+        for (const [campo, valor] of Object.entries(dados.premissas || {})) if (CAMPOS_PREMISSAS.includes(campo)) set(campo, valor);
+        if (dados.dados_licitacao) set('dados_licitacao', JSON.stringify(dados.dados_licitacao));
+        if (dados.requisitos) set('requisitos', JSON.stringify(dados.requisitos));
+        if (sets.length) await client.query(`UPDATE licitacao_analises SET ${sets.join(', ')} WHERE id = $1 AND empresa_id = $2`, valores);
+        for (const item of dados.itens || []) {
+            const campos = ['participa', 'marca_referencia', 'observacoes'].filter((c) => item[c] !== undefined);
+            if (!campos.length) continue;
+            const r = await client.query(
+                `UPDATE licitacao_analise_itens SET ${campos.map((c, i) => `${c} = $${i + 4}`).join(', ')}, atualizado_em = NOW()
+                  WHERE id = $1 AND analise_id = $2 AND empresa_id = $3`,
+                [item.id, analiseId, empresaId, ...campos.map((c) => item[c])]
+            );
+            if (!r.rowCount) throw new AppError(`Item ${item.id} não pertence a esta análise.`, 400);
+        }
+        const recarregada = await carregar(client, empresaId, analiseId);
+        const resultado = calcular(recarregada.analise, recarregada.itens, hojeSP(agora));
+        const { rows: [r] } = await client.query(
+            `UPDATE licitacao_analises SET resultado = $3, classificacao = $4, versao_registro = versao_registro + 1, atualizado_em = NOW()
+              WHERE id = $1 AND empresa_id = $2 RETURNING versao_registro`,
+            [analiseId, empresaId, JSON.stringify(resultado), resultado.classificacao]
+        );
+        return { resultado, versao_registro: r.versao_registro };
+    });
+}
+
+// Nova versão (rascunho) a partir de outra: copia premissas, seção A, itens e as cotações escolhidas (como cotações
+// novas que apontam para a original). A validade de cada cotação continua valendo: vencida segue vencida.
+async function duplicar(empresaId, operadorId, analiseId) {
+    return emTransacao(async (client) => {
+        const { analise, itens } = await carregar(client, empresaId, analiseId);
+        await client.query('SELECT id FROM licitacao_oportunidades WHERE id = $1 AND empresa_id = $2 FOR UPDATE', [analise.oportunidade_id, empresaId]);
+        const { rows: [{ proxima }] } = await client.query(
+            'SELECT COALESCE(MAX(versao), 0) + 1 AS proxima FROM licitacao_analises WHERE oportunidade_id = $1 AND empresa_id = $2',
+            [analise.oportunidade_id, empresaId]
+        );
+        const { rows: [nova] } = await client.query(
+            `INSERT INTO licitacao_analises (empresa_id, oportunidade_id, versao, analise_origem_id, dados_licitacao, dados_importados_snapshot,
+                 requisitos, criado_por, ${CAMPOS_PREMISSAS.join(', ')})
+             SELECT empresa_id, oportunidade_id, $3, id, dados_licitacao, dados_importados_snapshot, requisitos, $4, ${CAMPOS_PREMISSAS.join(', ')}
+               FROM licitacao_analises WHERE id = $1 AND empresa_id = $2
+             RETURNING id, versao`,
+            [analiseId, empresaId, proxima, operadorId]
+        );
+        for (const i of itens) {
+            const novoItem = await inserirItem(client, empresaId, nova.id, { ...i, dados_importados: null });
+            if (!i.cotacao_escolhida_id) continue;
+            const { rows: [c] } = await client.query(
+                `INSERT INTO licitacao_cotacoes (empresa_id, analise_item_id, fornecedor_id, descricao_produto, codigo_catalogo, marca, preco_unitario,
+                     frete_aquisicao, prazo_entrega_dias, validade, garantia, condicoes_pagamento, emite_nota_fiscal, observacoes, cotada_em,
+                     cotacao_origem_id, criado_por)
+                 SELECT empresa_id, $3, fornecedor_id, descricao_produto, codigo_catalogo, marca, preco_unitario, frete_aquisicao, prazo_entrega_dias,
+                        validade, garantia, condicoes_pagamento, emite_nota_fiscal, observacoes, cotada_em, id, $4
+                   FROM licitacao_cotacoes WHERE id = $1 AND empresa_id = $2 RETURNING id`,
+                [i.cotacao_escolhida_id, empresaId, novoItem.id, operadorId]
+            );
+            await client.query('UPDATE licitacao_analise_itens SET cotacao_escolhida_id = $1 WHERE id = $2 AND empresa_id = $3', [c.id, novoItem.id, empresaId]);
+        }
+        return nova;
+    });
+}
+
+async function cancelar(empresaId, analiseId, { versao_registro: versaoRegistro, motivo }) {
+    return emTransacao(async (client) => {
+        const { analise } = await carregar(client, empresaId, analiseId, { travar: true });
+        conferirVersao(analise, versaoRegistro);
+        await client.query(
+            `UPDATE licitacao_analises SET status = 'cancelada', cancelada_motivo = $3, versao_registro = versao_registro + 1, atualizado_em = NOW()
+              WHERE id = $1 AND empresa_id = $2`,
+            [analiseId, empresaId, motivo]
+        );
+        return { status: 'cancelada' };
+    });
+}
+
+const CAMPOS_DISPUTA = ['participou', 'data_disputa', 'lance_inicial', 'lance_final', 'posicao_final', 'resultado', 'motivo_desclassificacao',
+    'valor_contratado', 'data_contratacao', 'custo_efetivo_aquisicao', 'lucro_realizado', 'observacoes'];
+
+// Resultado real da disputa (só de análise finalizada). Atualização com controle otimista.
+async function registrarDisputa(empresaId, operadorId, analiseId, dados) {
+    return emTransacao(async (client) => {
+        const a = await client.query('SELECT status FROM licitacao_analises WHERE id = $1 AND empresa_id = $2', [analiseId, empresaId]);
+        if (!a.rows.length) throw new AppError('Análise não encontrada.', 404);
+        if (a.rows[0].status !== 'finalizada') throw new AppError('Finalize a análise antes de registrar a disputa.', 409);
+        const valores = CAMPOS_DISPUTA.map((c) => dados[c] ?? null);
+        const atual = await client.query('SELECT versao_registro FROM licitacao_resultados WHERE analise_id = $1 AND empresa_id = $2 FOR UPDATE', [analiseId, empresaId]);
+        try {
+            if (!atual.rows.length) {
+                const { rows: [r] } = await client.query(
+                    `INSERT INTO licitacao_resultados (empresa_id, analise_id, registrado_por, ${CAMPOS_DISPUTA.join(', ')})
+                     VALUES ($1, $2, $3, ${CAMPOS_DISPUTA.map((_, i) => `$${i + 4}`).join(', ')}) RETURNING versao_registro`,
+                    [empresaId, analiseId, operadorId, ...valores]
+                );
+                return { versao_registro: r.versao_registro };
+            }
+            if (dados.versao_registro !== undefined && dados.versao_registro !== atual.rows[0].versao_registro) {
+                throw new AppError('O resultado foi alterado por outra pessoa. Recarregue antes de salvar.', 409);
+            }
+            const { rows: [r] } = await client.query(
+                `UPDATE licitacao_resultados SET ${CAMPOS_DISPUTA.map((c, i) => `${c} = $${i + 4}`).join(', ')},
+                        registrado_por = $3, versao_registro = versao_registro + 1, atualizado_em = NOW()
+                  WHERE analise_id = $1 AND empresa_id = $2 RETURNING versao_registro`,
+                [analiseId, empresaId, operadorId, ...valores]
+            );
+            return { versao_registro: r.versao_registro };
+        } catch (erro) {
+            if (erro.code === '23514') throw new AppError('Dados da disputa incoerentes (verifique resultado, motivo e contrato).', 400);
+            throw erro;
+        }
+    });
+}
+
+async function detalheItem(empresaId, analiseId, itemId) {
+    const { rows } = await db.query(
+        'SELECT id FROM licitacao_analise_itens WHERE id = $1 AND analise_id = $2 AND empresa_id = $3',
+        [itemId, analiseId, empresaId]
+    );
+    if (!rows.length) throw new AppError('Item não encontrado nesta análise.', 404);
+    return rows[0];
+}
+
+// Fornecedores da empresa (o mesmo cadastro do ERP; nenhuma rota de tenant muda).
+async function listarFornecedores(empresaId, { q, limit }) {
+    const params = [empresaId, limit];
+    let filtro = '';
+    if (q) {
+        params.push(`%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+        filtro = 'AND (nome ILIKE $3 OR razao_social ILIKE $3 OR nome_fantasia ILIKE $3 OR cnpj_cpf ILIKE $3)';
+    }
+    const { rows } = await db.query(
+        `SELECT id, nome, razao_social, nome_fantasia, cnpj_cpf, contato, email, telefone, site, condicoes_pagamento,
+                prazo_medio_entrega_dias, observacoes
+           FROM fornecedores WHERE empresa_id = $1 AND ativo = true ${filtro} ORDER BY nome LIMIT $2`,
+        params
+    );
+    return rows;
+}
+
+async function criarFornecedor(empresaId, dados) {
+    const campos = Object.keys(dados);
+    const { rows } = await db.query(
+        `INSERT INTO fornecedores (empresa_id, ${campos.join(', ')}) VALUES ($1, ${campos.map((_, i) => `$${i + 2}`).join(', ')}) RETURNING id, nome`,
+        [empresaId, ...campos.map((c) => dados[c])]
+    );
+    return rows[0];
+}
+
+// Histórico de cotações de um fornecedor (todas as análises da empresa), mais recentes primeiro.
+async function cotacoesDoFornecedor(empresaId, fornecedorId) {
+    const f = await db.query('SELECT id FROM fornecedores WHERE id = $1 AND empresa_id = $2', [fornecedorId, empresaId]);
+    if (!f.rows.length) throw new AppError('Fornecedor não encontrado.', 404);
+    const { rows } = await db.query(
+        `SELECT c.id, c.descricao_produto, c.codigo_catalogo, c.marca, c.preco_unitario, c.frete_aquisicao, c.validade, c.cotada_em,
+                i.analise_id, i.numero_item, o.numero_controle_pncp
+           FROM licitacao_cotacoes c
+           JOIN licitacao_analise_itens i ON i.id = c.analise_item_id AND i.empresa_id = c.empresa_id
+           JOIN licitacao_analises a ON a.id = i.analise_id AND a.empresa_id = i.empresa_id
+           JOIN licitacao_oportunidades o ON o.id = a.oportunidade_id AND o.empresa_id = a.empresa_id
+          WHERE c.fornecedor_id = $1 AND c.empresa_id = $2
+          ORDER BY c.cotada_em DESC, c.id DESC LIMIT 200`,
+        [fornecedorId, empresaId]
+    );
+    return rows.map((r) => ({ ...r, validade: dataDoBanco(r.validade), cotada_em: dataDoBanco(r.cotada_em) }));
+}
+
 module.exports = {
     empresaDoOperador, importarOportunidade, criarAnalise, recalcular, finalizar, verificarSnapshot, simular,
     registrarCotacao, escolherCotacao,
+    importarEAbrir, listar, detalhe, detalheItem, atualizar, duplicar, cancelar, registrarDisputa, listarFornecedores, criarFornecedor, cotacoesDoFornecedor,
     _internos: { jsonCanonico, sha256, entradaDoMotor }
 };

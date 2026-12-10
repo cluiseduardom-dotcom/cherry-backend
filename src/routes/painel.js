@@ -10,6 +10,8 @@ const cobrancaEmpresa = require('../controllers/cobrancaEmpresaPainelController'
 const cobrancaTaxa = require('../controllers/cobrancaTaxaPainelController');
 const bloqueioPix = require('../controllers/bloqueioPixPainelController');
 const radar = require('../controllers/radarPainelController');
+const licitacao = require('../controllers/licitacaoPainelController');
+const requireEmpresaLicitacao = require('../middlewares/requireEmpresaLicitacao');
 const uploadComprovanteTaxa = require('../middlewares/uploadComprovanteTaxa');
 const requirePainel = require('../middlewares/requirePainel');
 const registrar = require('../middlewares/registrarEventoPainel');
@@ -38,6 +40,25 @@ router.get('/radar/oportunidades', op, radar.oportunidades);
 // Até 1000 editais (~0,7 MB): parser próprio, aplicado só depois da autenticação (o global é ignorado
 // para esta rota em app.js).
 router.post('/radar/oportunidades/pontuar', op, express.json({ limit: '1mb' }), radar.pontuar);
+
+// Análise de viabilidade de licitações: empresa do vínculo do operador (servidor), nunca do cliente.
+const lic = [op, requireEmpresaLicitacao];
+// Importação traz até 2000 itens do PNCP: parser próprio, só depois da autenticação (o global é ignorado em app.js).
+router.post('/licitacoes/importar', lic, express.json({ limit: '2mb' }), licitacao.importar);
+router.get('/licitacoes/analises', lic, licitacao.listar);
+router.get('/licitacoes/analises/:id', lic, licitacao.detalhe);
+router.patch('/licitacoes/analises/:id', lic, licitacao.atualizar);
+router.post('/licitacoes/analises/:id/itens/:itemId/cotacoes', lic, licitacao.registrarCotacao);
+router.put('/licitacoes/analises/:id/itens/:itemId/cotacao', lic, licitacao.escolherCotacao);
+router.post('/licitacoes/analises/:id/simulacoes', lic, licitacao.simular);
+router.post('/licitacoes/analises/:id/finalizar', lic, licitacao.finalizar);
+router.post('/licitacoes/analises/:id/cancelar', lic, licitacao.cancelar);
+router.post('/licitacoes/analises/:id/duplicar', lic, licitacao.duplicar);
+router.get('/licitacoes/analises/:id/verificar', lic, licitacao.verificar);
+router.put('/licitacoes/analises/:id/disputa', lic, licitacao.registrarDisputa);
+router.get('/licitacoes/fornecedores', lic, licitacao.listarFornecedores);
+router.post('/licitacoes/fornecedores', lic, licitacao.criarFornecedor);
+router.get('/licitacoes/fornecedores/:id/cotacoes', lic, licitacao.cotacoesDoFornecedor);
 
 router.get('/taxas', op, plataforma.taxasPorEmpresa);
 // Taxas a receber: fechamento do período e lançamentos (pagamento, perdão, ajuste). A trilha é gravada
