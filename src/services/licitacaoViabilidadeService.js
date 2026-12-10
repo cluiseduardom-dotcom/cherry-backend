@@ -424,8 +424,29 @@ async function detalhe(empresaId, analiseId) {
 }
 
 // Atualiza seção A, premissas, requisitos e campos editáveis dos itens; recalcula no servidor na mesma transação.
+// Mesmas alterações em transação que SEMPRE é desfeita: o painel mostra o cálculo em tempo real sem salvar.
+async function emTransacaoDescartada(fn) {
+    const client = await db.connect();
+    try {
+        await client.query('BEGIN');
+        return await fn(client);
+    } finally {
+        await client.query('ROLLBACK').catch(() => {});
+        client.release();
+    }
+}
+
+async function previa(empresaId, analiseId, dados, agora = new Date()) {
+    const { resultado } = await emTransacaoDescartada((client) => aplicarERecalcular(client, empresaId, analiseId, dados, agora));
+    return { resultado };
+}
+
 async function atualizar(empresaId, analiseId, dados, agora = new Date()) {
-    return emTransacao(async (client) => {
+    return emTransacao((client) => aplicarERecalcular(client, empresaId, analiseId, dados, agora));
+}
+
+async function aplicarERecalcular(client, empresaId, analiseId, dados, agora) {
+    {
         const { analise } = await carregar(client, empresaId, analiseId, { travar: true });
         conferirVersao(analise, dados.versao_registro);
         const sets = [];
@@ -453,7 +474,7 @@ async function atualizar(empresaId, analiseId, dados, agora = new Date()) {
             [analiseId, empresaId, JSON.stringify(resultado), resultado.classificacao]
         );
         return { resultado, versao_registro: r.versao_registro };
-    });
+    }
 }
 
 // Nova versão (rascunho) a partir de outra: copia premissas, seção A, itens e as cotações escolhidas (como cotações
@@ -598,6 +619,6 @@ async function cotacoesDoFornecedor(empresaId, fornecedorId) {
 module.exports = {
     empresaDoOperador, importarOportunidade, criarAnalise, recalcular, finalizar, verificarSnapshot, simular,
     registrarCotacao, escolherCotacao,
-    importarEAbrir, listar, detalhe, detalheItem, atualizar, duplicar, cancelar, registrarDisputa, listarFornecedores, criarFornecedor, cotacoesDoFornecedor,
+    importarEAbrir, listar, detalhe, detalheItem, atualizar, previa, duplicar, cancelar, registrarDisputa, listarFornecedores, criarFornecedor, cotacoesDoFornecedor,
     _internos: { jsonCanonico, sha256, entradaDoMotor }
 };

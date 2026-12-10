@@ -64,6 +64,11 @@ const atualizar = acao('licitacao_analise_alterada', async (req) => {
     return { dados, detalhe: { analise_id: id } };
 });
 
+// Cálculo sem salvar (o painel chama a cada alteração, com espera curta). Não vai para a trilha.
+const previa = acao(null, async (req) => ({
+    dados: await svc.previa(req.empresaLicitacao, idDe(req.params.id, 'Análise'), ler(v.atualizarSchema, req.body))
+}));
+
 const registrarCotacao = acao('licitacao_cotacao_registrada', async (req) => {
     const analiseId = idDe(req.params.id, 'Análise');
     const itemId = idDe(req.params.itemId, 'Item');
@@ -129,6 +134,6 @@ const cotacoesDoFornecedor = acao(null, async (req) => ({
 }));
 
 module.exports = {
-    importar, listar, detalhe, atualizar, registrarCotacao, escolherCotacao, simular, finalizar, cancelar, duplicar, verificar,
+    importar, listar, detalhe, atualizar, previa, registrarCotacao, escolherCotacao, simular, finalizar, cancelar, duplicar, verificar,
     registrarDisputa, listarFornecedores, criarFornecedor, cotacoesDoFornecedor
 };

@@ -48,6 +48,7 @@ router.post('/licitacoes/importar', lic, express.json({ limit: '2mb' }), licitac
 router.get('/licitacoes/analises', lic, licitacao.listar);
 router.get('/licitacoes/analises/:id', lic, licitacao.detalhe);
 router.patch('/licitacoes/analises/:id', lic, licitacao.atualizar);
+router.post('/licitacoes/analises/:id/previa', lic, licitacao.previa);
 router.post('/licitacoes/analises/:id/itens/:itemId/cotacoes', lic, licitacao.registrarCotacao);
 router.put('/licitacoes/analises/:id/itens/:itemId/cotacao', lic, licitacao.escolherCotacao);
 router.post('/licitacoes/analises/:id/simulacoes', lic, licitacao.simular);
