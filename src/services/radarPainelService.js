@@ -39,7 +39,7 @@ async function consultarRadar(filtros) {
 
     let upstream;
     try {
-        upstream = await fetch(url, {
+        upstream = await global.fetch(url, {
             method: 'GET',
             headers: { accept: 'application/json', authorization: `Bearer ${token}` },
             signal: AbortSignal.timeout(35_000)
