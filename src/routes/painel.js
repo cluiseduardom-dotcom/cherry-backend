@@ -35,6 +35,9 @@ router.post('/auth/senha', requirePainel({ permitirTemporaria: true }), painel.t
 const op = requirePainel();
 
 router.get('/radar/oportunidades', op, radar.oportunidades);
+// Até 1000 editais (~0,7 MB): parser próprio, aplicado só depois da autenticação (o global é ignorado
+// para esta rota em app.js).
+router.post('/radar/oportunidades/pontuar', op, express.json({ limit: '1mb' }), radar.pontuar);
 
 router.get('/taxas', op, plataforma.taxasPorEmpresa);
 // Taxas a receber: fechamento do período e lançamentos (pagamento, perdão, ajuste). A trilha é gravada
