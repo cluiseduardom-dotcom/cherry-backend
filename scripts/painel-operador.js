@@ -7,6 +7,8 @@
 //   DATABASE_URL=... node scripts/painel-operador.js criar "Nome Completo" email@dominio
 //   DATABASE_URL=... node scripts/painel-operador.js resetar-2fa email@dominio   (celular perdido)
 //   DATABASE_URL=... node scripts/painel-operador.js bloquear email@dominio
+//   DATABASE_URL=... node scripts/painel-operador.js vincular-empresa email@dominio <empresa_id>
+//                    (empresa em nome da qual o operador analisa licitações; troca o vínculo se já existir)
 //
 // - criar: gera uma senha TEMPORÁRIA aleatória, mostrada UMA vez; no primeiro acesso o painel exige trocar a
 //   senha e configurar o app autenticador.
@@ -67,7 +69,31 @@ async function main() {
             return;
         }
 
-        throw new Error('Comandos: criar "Nome" email | resetar-2fa email | bloquear email');
+        if (comando === 'vincular-empresa') {
+            const email = String(args[0] ?? '').trim().toLowerCase();
+            const empresaId = Number(args[1]);
+            if (!email || !Number.isInteger(empresaId) || empresaId <= 0) throw new Error('Uso: vincular-empresa email@dominio <empresa_id>');
+            const op = await db.query('SELECT id FROM plataforma_operadores WHERE email = $1', [email]);
+            if (!op.rows[0]) throw new Error(`Operador ${email} não encontrado.`);
+            const emp = await db.query(`SELECT id, nome FROM empresas WHERE id = $1 AND status = 'ativa'`, [empresaId]);
+            if (!emp.rows[0]) throw new Error(`Empresa ativa #${empresaId} não encontrada.`);
+            const conf = await perguntar(`Vincular ${email} à empresa #${empresaId} (${emp.rows[0].nome})? Digite o id da empresa para confirmar: `);
+            if (conf !== String(empresaId)) throw new Error('Confirmação não confere. Nada foi feito.');
+            const antes = await db.query('SELECT empresa_id FROM plataforma_operador_empresas WHERE operador_id = $1', [op.rows[0].id]);
+            await db.query(
+                `INSERT INTO plataforma_operador_empresas (operador_id, empresa_id, criado_por) VALUES ($1, $2, 'script')
+                 ON CONFLICT (operador_id) DO UPDATE SET empresa_id = EXCLUDED.empresa_id, criado_em = NOW(), criado_por = 'script'`,
+                [op.rows[0].id, empresaId]
+            );
+            await db.query(
+                `INSERT INTO plataforma_eventos (operador_id, acao, alvo_empresa_id, detalhe) VALUES ($1, 'operador_empresa_vinculada', $2, $3)`,
+                [op.rows[0].id, empresaId, JSON.stringify({ via: 'script', empresa_anterior: antes.rows[0]?.empresa_id ?? null })]
+            );
+            console.log(`Operador ${email} vinculado à empresa #${empresaId} (${emp.rows[0].nome}).`);
+            return;
+        }
+
+        throw new Error('Comandos: criar "Nome" email | resetar-2fa email | bloquear email | vincular-empresa email empresa_id');
     } finally {
         await db.end();
     }
