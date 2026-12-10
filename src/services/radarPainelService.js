@@ -27,7 +27,8 @@ async function consultarOportunidades({ uf, daysAhead, category, minScore }) {
                 Accept: 'application/json',
                 Authorization: `Bearer ${token}`
             },
-            signal: AbortSignal.timeout(15000)
+            // Precisa ser maior que PNCP_TOTAL_BUDGET_MS do Radar (18 s) + latência de rede.
+            signal: AbortSignal.timeout(25000)
         });
     } catch {
         throw new AppError('Não foi possível consultar o Radar neste momento.', 502);
