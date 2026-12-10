@@ -6,6 +6,7 @@ const radar = require('../../src/services/radarPainelService');
 const controller = require('../../src/controllers/radarPainelController');
 
 describe('radarPainelController', () => {
+    beforeEach(() => jest.clearAllMocks());
     function criarResposta() {
         return {
             set: jest.fn(),
