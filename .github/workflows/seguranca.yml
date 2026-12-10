@@ -8,9 +8,9 @@ name: Segurança (Semgrep)
 
 on:
   pull_request:
-    branches: [master]
+    branches: [master, staging]
   push:
-    branches: [master]
+    branches: [master, staging]
   schedule:
     - cron: '17 6 * * 1'
 
