@@ -86,9 +86,9 @@ app.use(helmet());
 app.use(cors(configurarCors()));
 // A importação de extrato (/bancos/importacoes) recebe arquivo no corpo e tem parser próprio, aplicado só depois
 // da autenticação (routes/bancos.js). O mesmo vale para a pontuação do Radar (routes/painel.js), que recebe
-// até 1000 editais. Todo o resto usa o limite padrão.
+// até 1000 editais, e para a importação de licitação (até 2000 itens). Todo o resto usa o limite padrão.
 const jsonPadrao = express.json();
-const PARSER_PROPRIO = ['/bancos/importacoes', '/painel/radar/oportunidades/pontuar'];
+const PARSER_PROPRIO = ['/bancos/importacoes', '/painel/radar/oportunidades/pontuar', '/painel/licitacoes/importar'];
 app.use((req, res, next) => (PARSER_PROPRIO.some((rota) => req.path.startsWith(rota)) ? next() : jsonPadrao(req, res, next)));
 app.use(rejeitarNumerosNaoFinitos);
 
