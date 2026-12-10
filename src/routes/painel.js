@@ -9,6 +9,7 @@ const limiteUsuarios = require('../controllers/limiteUsuariosPainelController');
 const cobrancaEmpresa = require('../controllers/cobrancaEmpresaPainelController');
 const cobrancaTaxa = require('../controllers/cobrancaTaxaPainelController');
 const bloqueioPix = require('../controllers/bloqueioPixPainelController');
+const radar = require('../controllers/radarPainelController');
 const uploadComprovanteTaxa = require('../middlewares/uploadComprovanteTaxa');
 const requirePainel = require('../middlewares/requirePainel');
 const registrar = require('../middlewares/registrarEventoPainel');
@@ -32,6 +33,8 @@ router.post('/auth/renovar', requirePainel({ permitirTemporaria: true }), painel
 router.post('/auth/senha', requirePainel({ permitirTemporaria: true }), painel.trocarSenha);
 
 const op = requirePainel();
+
+router.get('/radar/oportunidades', op, radar.oportunidades);
 
 router.get('/taxas', op, plataforma.taxasPorEmpresa);
 // Taxas a receber: fechamento do período e lançamentos (pagamento, perdão, ajuste). A trilha é gravada
