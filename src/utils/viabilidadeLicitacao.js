@@ -64,7 +64,13 @@ function lerData(valor, campo) {
 }
 
 const texto = (v) => (v === null ? null : D.paraTexto(v, 2));
-const moeda = (v) => `R$ ${D.paraTexto(v, 2).replace('.', ',')}`;
+// "R$ 1.332,91" (milhar com ponto, decimal com vírgula), só para as mensagens dos motivos.
+function moeda(v) {
+    const [inteiro, centavos] = D.paraTexto(v, 2).split('.');
+    const negativo = inteiro.startsWith('-');
+    const milhar = (negativo ? inteiro.slice(1) : inteiro).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return `${negativo ? '-' : ''}R$ ${milhar},${centavos}`;
+}
 
 const PREMISSAS_ESSENCIAIS = {
     aliquota_impostos_pct: 'Alíquota efetiva de impostos não informada.',
