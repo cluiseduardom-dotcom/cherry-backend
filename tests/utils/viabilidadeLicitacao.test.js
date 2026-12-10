@@ -71,7 +71,7 @@ describe('caso USP (cilindro DR-2340 + 3 toners TN-2370)', () => {
     test('é inviável e explica o motivo', () => {
         expect(r.classificacao).toBe('inviavel');
         expect(r.motivos).toContainEqual({ tipo: 'inviavel', mensagem: 'Prejuízo estimado de R$ 44,95.' });
-        expect(r.motivos.some((m) => m.mensagem.includes('capital adicional'))).toBe(true);
+        expect(r.motivos).toContainEqual({ tipo: 'atencao', mensagem: 'Necessita R$ 1.332,91 de capital adicional.' });
     });
 
     test('lance no preço mínimo atinge a margem desejada', () => {

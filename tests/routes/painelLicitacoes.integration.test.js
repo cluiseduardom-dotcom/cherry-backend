@@ -121,6 +121,15 @@ describe('fluxo completo do caso USP', () => {
         ctx.versao = r.body.data.versao_registro;
     });
 
+    test('prévia calcula sem gravar', async () => {
+        const p = await api(A).post(`/analises/${ctx.id}/previa`, { versao_registro: ctx.versao, premissas: { faturamento: '3000.00' } });
+        expect(p.status).toBe(200);
+        expect(p.body.data.resultado.faturamento).toBe('3000.00');
+        const d = await api(A).get(`/analises/${ctx.id}`);
+        expect(d.body.data.premissas.faturamento).toBe('2121.31');
+        expect(d.body.data.versao_registro).toBe(ctx.versao);
+    });
+
     test('versão desatualizada: 409', async () => {
         const r = await api(A).patch(`/analises/${ctx.id}`, { versao_registro: ctx.versao - 1, premissas: { seguro: 1 } });
         expect(r.status).toBe(409);
