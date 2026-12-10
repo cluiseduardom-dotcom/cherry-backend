@@ -9,6 +9,7 @@ const limiteUsuarios = require('../controllers/limiteUsuariosPainelController');
 const cobrancaEmpresa = require('../controllers/cobrancaEmpresaPainelController');
 const cobrancaTaxa = require('../controllers/cobrancaTaxaPainelController');
 const bloqueioPix = require('../controllers/bloqueioPixPainelController');
+const radarPainel = require('../controllers/radarPainelController');
 const uploadComprovanteTaxa = require('../middlewares/uploadComprovanteTaxa');
 const requirePainel = require('../middlewares/requirePainel');
 const registrar = require('../middlewares/registrarEventoPainel');
@@ -34,6 +35,8 @@ router.post('/auth/senha', requirePainel({ permitirTemporaria: true }), painel.t
 const op = requirePainel();
 
 router.get('/taxas', op, plataforma.taxasPorEmpresa);
+// Radar PNCP: consulta server-to-server; token do PNCP nunca é exposto ao navegador.
+router.get('/radar/oportunidades', op, radarPainel.consultar);
 // Taxas a receber: fechamento do período e lançamentos (pagamento, perdão, ajuste). A trilha é gravada
 // pelo repository, na mesma transação, com o detalhe (sem registrar()).
 router.get('/taxas/cobranca', op, cobrancaTaxa.resumo);
