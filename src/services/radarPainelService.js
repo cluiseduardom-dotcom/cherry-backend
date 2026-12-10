@@ -1,6 +1,6 @@
 const AppError = require('../errors/AppError');
 
-async function consultarOportunidades({ uf, daysAhead, category, minScore }) {
+async function consultarOportunidades({ ufs, q = '', modalidades = [], daysAhead, category, minScore }) {
     const baseUrl = process.env.RADAR_API_URL;
     const token = process.env.RADAR_API_TOKEN;
 
@@ -11,7 +11,10 @@ async function consultarOportunidades({ uf, daysAhead, category, minScore }) {
     let url;
     try {
         url = new URL('/api/opportunities', baseUrl);
-        url.searchParams.set('uf', uf);
+        // Lista vazia = todos os estados.
+        url.searchParams.set('ufs', ufs && ufs.length ? ufs.join(',') : 'todos');
+        if (q) url.searchParams.set('q', q);
+        if (modalidades.length) url.searchParams.set('modalidades', modalidades.join(','));
         url.searchParams.set('daysAhead', String(daysAhead));
         url.searchParams.set('category', category);
         url.searchParams.set('minScore', String(minScore));
