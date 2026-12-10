@@ -40,7 +40,7 @@ describe('Radar PNCP do Painel', () => {
     test('falha fechada quando as variáveis não estão configuradas', async () => {
         delete process.env.RADAR_API_URL;
         delete process.env.RADAR_API_TOKEN;
-        await expect(radar.consultarRadar({})).rejects.toMatchObject({ status: 503 });
+        await expect(radar.consultarRadar({})).rejects.toMatchObject({ statusCode: 503 });
     });
 
     test('não repassa detalhes internos quando o serviço remoto falha por autenticação', async () => {
