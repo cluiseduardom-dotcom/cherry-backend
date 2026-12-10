@@ -85,9 +85,11 @@ function configurarCors() {
 app.use(helmet());
 app.use(cors(configurarCors()));
 // A importação de extrato (/bancos/importacoes) recebe arquivo no corpo e tem parser próprio, aplicado só depois
-// da autenticação (routes/bancos.js); todo o resto usa o limite padrão.
+// da autenticação (routes/bancos.js). O mesmo vale para a pontuação do Radar (routes/painel.js), que recebe
+// até 1000 editais. Todo o resto usa o limite padrão.
 const jsonPadrao = express.json();
-app.use((req, res, next) => (req.path.startsWith('/bancos/importacoes') ? next() : jsonPadrao(req, res, next)));
+const PARSER_PROPRIO = ['/bancos/importacoes', '/painel/radar/oportunidades/pontuar'];
+app.use((req, res, next) => (PARSER_PROPRIO.some((rota) => req.path.startsWith(rota)) ? next() : jsonPadrao(req, res, next)));
 app.use(rejeitarNumerosNaoFinitos);
 
 // Health-check público pra monitoramento de uptime: sem auth, sem tocar no

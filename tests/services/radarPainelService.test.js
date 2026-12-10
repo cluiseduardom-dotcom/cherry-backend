@@ -66,4 +66,24 @@ describe('radarPainelService', () => {
         expect(params.has('q')).toBe(false);
         expect(params.has('modalidades')).toBe(false);
     });
+
+    test('pontuação envia os editais por POST com o token e os filtros', async () => {
+        process.env.RADAR_API_URL = 'https://radar.example.com';
+        process.env.RADAR_API_TOKEN = 'x'.repeat(40);
+        global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ count: 1, opportunities: [{ id: '1' }] }) });
+
+        const items = [{ description: 'Papel A4', uf: 'SP' }];
+        await radar.pontuarOportunidades({ items, totalPncp: 10, filtros: { ufs: ['SP'], q: 'papel', modalidades: ['dispensa'], daysAhead: 30 } });
+        const [url, options] = global.fetch.mock.calls[0];
+        expect(String(url)).toBe('https://radar.example.com/api/opportunities/score');
+        expect(options.method).toBe('POST');
+        expect(options.headers.Authorization).toBe(`Bearer ${'x'.repeat(40)}`);
+        expect(JSON.parse(options.body)).toEqual({ items, totalPncp: 10, filters: { ufs: ['SP'], q: 'papel', modalidades: ['dispensa'], daysAhead: 30 } });
+    });
+
+    test('pontuação falha fechada sem integração configurada', async () => {
+        delete process.env.RADAR_API_URL;
+        await expect(radar.pontuarOportunidades({ items: [], filtros: { ufs: [], q: '', modalidades: [], daysAhead: 30 } }))
+            .rejects.toMatchObject({ statusCode: 503 });
+    });
 });

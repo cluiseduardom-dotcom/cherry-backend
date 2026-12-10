@@ -1,5 +1,6 @@
 jest.mock('../../src/services/radarPainelService', () => ({
-    consultarOportunidades: jest.fn().mockResolvedValue({ count: 0, opportunities: [] })
+    consultarOportunidades: jest.fn().mockResolvedValue({ count: 0, opportunities: [] }),
+    pontuarOportunidades: jest.fn().mockResolvedValue({ count: 0, opportunities: [] })
 }));
 
 const radar = require('../../src/services/radarPainelService');
@@ -77,5 +78,34 @@ describe('radarPainelController', () => {
         const { next } = await chamar(query);
         expect(radar.consultarOportunidades).not.toHaveBeenCalled();
         expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }));
+    });
+
+    describe('pontuar', () => {
+        async function pontuar(body) {
+            const res = criarResposta();
+            const next = jest.fn();
+            await controller.pontuar({ body }, res, next);
+            return { next, args: radar.pontuarOportunidades.mock.calls[0]?.[0] };
+        }
+        const filtros = { ufs: ['SP'], q: ' papel  A4 ', modalidades: ['dispensa'], daysAhead: 30 };
+
+        test('repassa só campos conhecidos de cada edital', async () => {
+            const { next, args } = await pontuar({ items: [{ description: 'Papel', uf: 'SP', campo_estranho: 'x' }], totalPncp: 5, filtros });
+            expect(next).not.toHaveBeenCalled();
+            expect(args.items).toEqual([{ description: 'Papel', uf: 'SP' }]);
+            expect(args.filtros.q).toBe('papel A4');
+        });
+
+        test.each([
+            ['mais de 1000 editais', { items: Array(1001).fill({}), filtros }],
+            ['texto grande demais num campo', { items: [{ description: 'x'.repeat(2001) }], filtros }],
+            ['UF inválida', { items: [], filtros: { ...filtros, ufs: ['XX'] } }],
+            ['sem filtros', { items: [] }],
+            ['campo com objeto', { items: [{ description: { a: 1 } }], filtros }]
+        ])('rejeita %s', async (_nome, body) => {
+            const { next } = await pontuar(body);
+            expect(radar.pontuarOportunidades).not.toHaveBeenCalled();
+            expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }));
+        });
     });
 });

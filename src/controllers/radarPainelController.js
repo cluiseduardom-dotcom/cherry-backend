@@ -59,4 +59,40 @@ async function oportunidades(req, res, next) {
     }
 }
 
-module.exports = { oportunidades };
+// Editais da busca do PNCP feita no navegador. O corpo vem do cliente: só campos conhecidos,
+// com tamanho limitado, seguem para o Radar.
+const campo = z.union([z.string().max(2000), z.number().finite(), z.boolean(), z.null()]).optional();
+const itemSchema = z.object({
+    item_url: campo, numero_controle_pncp: campo, title: campo, description: campo,
+    orgao_nome: campo, orgao_cnpj: campo, uf: campo, municipio_nome: campo,
+    modalidade_licitacao_id: campo, modalidade_licitacao_nome: campo,
+    valor_total_estimado: campo, valor_global: campo,
+    data_fim_recebimento_propostas: campo, data_inicio_recebimento_propostas: campo, data_publicacao_pncp: campo
+});
+
+const corpoPontuarSchema = z.object({
+    items: z.array(itemSchema).max(1000),
+    totalPncp: z.number().int().min(0).nullable().optional(),
+    filtros: z.object({
+        ufs: z.array(z.enum(UFS_BR)).max(27).default([]),
+        q: z.string().max(100).transform((v) => v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim()).default(''),
+        modalidades: z.array(z.enum(MODALIDADES)).max(2).default([]),
+        daysAhead: z.number().int().min(1).max(90).default(30)
+    })
+});
+
+async function pontuar(req, res, next) {
+    try {
+        const parsed = corpoPontuarSchema.safeParse(req.body);
+        if (!parsed.success) {
+            throw new AppError('Dados do Radar inválidos.', 400);
+        }
+        const data = await radar.pontuarOportunidades(parsed.data);
+        res.set('Cache-Control', 'no-store');
+        return res.json({ success: true, data });
+    } catch (error) {
+        return next(error);
+    }
+}
+
+module.exports = { oportunidades, pontuar };
